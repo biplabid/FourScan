@@ -1,0 +1,68 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+const APP_ID = 'com.biplab.fourscan';
+
+// The Google Sign-In config plugin is only needed on iOS, and it requires the
+// reversed iOS OAuth client ID. Until the iOS client exists, leave it out.
+const iosUrlScheme = process.env.GOOGLE_IOS_URL_SCHEME;
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: 'FourScan',
+  slug: 'fourscan',
+  version: '0.1.0',
+  orientation: 'portrait',
+  icon: './assets/images/icon.png',
+  scheme: 'fourscan',
+  userInterfaceStyle: 'automatic',
+  ios: {
+    bundleIdentifier: APP_ID,
+    supportsTablet: true,
+    infoPlist: {
+      NSCameraUsageDescription: 'FourScan uses your camera to scan documents and photos.',
+    },
+  },
+  android: {
+    package: APP_ID,
+    adaptiveIcon: {
+      backgroundColor: '#14161C',
+      foregroundImage: './assets/images/android-icon-foreground.png',
+      backgroundImage: './assets/images/android-icon-background.png',
+      monochromeImage: './assets/images/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+  },
+  web: {
+    output: 'single',
+    favicon: './assets/images/favicon.png',
+    name: 'FourScan Web',
+    themeColor: '#14161C',
+  },
+  plugins: [
+    'expo-router',
+    [
+      'expo-splash-screen',
+      {
+        backgroundColor: '#14161C',
+        image: './assets/images/splash-icon.png',
+        imageWidth: 120,
+      },
+    ],
+    [
+      'expo-camera',
+      {
+        cameraPermission: 'FourScan uses your camera to scan documents and photos.',
+        recordAudioAndroid: false,
+      },
+    ],
+    'expo-secure-store',
+    'expo-sharing',
+    ...(iosUrlScheme
+      ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]]
+      : []),
+  ],
+  experiments: {
+    typedRoutes: true,
+    reactCompiler: true,
+  },
+});
