@@ -29,7 +29,7 @@ function RootNavigator() {
       <Stack.Protected guard={signedIn && !me?.drive}>
         <Stack.Screen name="onboarding" />
       </Stack.Protected>
-      <Stack.Protected guard={ready}>
+      <Stack.Protected guard={ready} redirectTo={signedIn ? '/onboarding' : '/welcome'}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
           name="review"

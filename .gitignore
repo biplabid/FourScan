@@ -1,0 +1,15 @@
+# Secrets — never commit
+.env
+.env.local
+*.env.local
+
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/

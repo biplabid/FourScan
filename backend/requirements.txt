@@ -1,0 +1,8 @@
+fastapi==0.165.2
+google-auth==2.63.3
+httpx==0.29.0
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+pymongo==4.20.2
+requests==2.34.2
+uvicorn[standard]==0.56.0

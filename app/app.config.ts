@@ -61,6 +61,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]]
       : []),
   ],
+  owner: 'biplabid',
+  extra: {
+    eas: { projectId: '654f9f5d-8622-4050-9aac-982fc28d94c8' },
+  },
   experiments: {
     typedRoutes: true,
     reactCompiler: true,
