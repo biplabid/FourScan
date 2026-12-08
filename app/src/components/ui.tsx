@@ -122,7 +122,7 @@ export function Chip({
           backgroundColor: selected ? Brand.ember : theme.backgroundElement,
         },
       ]}>
-      <ThemedText type="small" style={{ color: selected ? '#fff' : theme.text }}>
+      <ThemedText type="small" numberOfLines={1} style={{ color: selected ? '#fff' : theme.text }}>
         {label}
       </ThemedText>
     </Pressable>
@@ -201,6 +201,7 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontWeight: 700, fontSize: 16 },
   chip: {
+    flexShrink: 0,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.one + 2,
     borderRadius: Radius.pill,

@@ -3,7 +3,7 @@ function stamp(d: Date) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** Default file names until AI naming arrives (Phase 4). */
+/** Fallback file names, when neither AI nor the text gives a better one (see categories.ts). */
 export function defaultScanName(kind: 'pdf' | 'jpeg', date = new Date(), index?: number) {
   const base = kind === 'pdf' ? `FourScan_Scan_${stamp(date)}` : `FourScan_Photo_${stamp(date)}`;
   return index === undefined ? base : `${base}_${index + 1}`;

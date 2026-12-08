@@ -6,3 +6,4 @@ PyJWT==2.15.1
 pymongo==4.20.2
 requests==2.34.2
 uvicorn[standard]==0.56.0
+google-genai==3.8.0

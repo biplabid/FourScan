@@ -32,8 +32,31 @@ export type IndexedDocument = {
   pages: number;
   size: number;
   sha256: string | null;
+  summary: string[];
+  key_fields: Record<string, string>;
+  /** The FourScan server keeps this document's text, so it can be asked about. */
+  has_text?: boolean;
   created_at: string;
 };
+
+export type DocumentInput = Omit<IndexedDocument, 'id' | 'created_at' | 'has_text' | 'summary' | 'key_fields'> & {
+  summary?: string[];
+  key_fields?: Record<string, string>;
+  ocr_excerpt?: string | null;
+  /** Full text per page; the server keeps it only when AI is on. */
+  ocr_pages?: string[] | null;
+};
+
+export type Analysis = {
+  title: string;
+  category: string;
+  summary: string[];
+  key_fields: Record<string, string>;
+  language: string;
+};
+
+export type ChatTurn = { role: 'user' | 'model'; text: string };
+export type AskAnswer = { answer: string; pages: number[] };
 
 export type AiUsage = {
   month: string;
@@ -41,6 +64,8 @@ export type AiUsage = {
   analyses_limit: number;
   chats_used: number;
   chats_limit: number;
+  /** False when the server has no AI key set up. */
+  available: boolean;
 };
 
 export class ApiError extends Error {
@@ -90,9 +115,22 @@ export const api = {
   updateSettings: (token: string, settings: Partial<UserSettings>) =>
     request<Me>('/me/settings', { method: 'PATCH', token, body: JSON.stringify(settings) }),
   deleteAccount: (token: string) => request<void>('/me', { method: 'DELETE', token }),
-  indexDocument: (
-    token: string,
-    doc: Omit<IndexedDocument, 'id' | 'created_at'>,
-  ) => request<IndexedDocument>('/documents', { method: 'POST', token, body: JSON.stringify(doc) }),
+  indexDocument: (token: string, doc: DocumentInput) =>
+    request<IndexedDocument>('/documents', { method: 'POST', token, body: JSON.stringify(doc) }),
+  documentsFor: (token: string, driveIds: string[]) =>
+    request<IndexedDocument[]>(
+      `/documents?limit=200&drive_ids=${encodeURIComponent(driveIds.join(','))}`,
+      { token },
+    ),
+  getDocument: (token: string, id: string) =>
+    request<IndexedDocument>(`/documents/${encodeURIComponent(id)}`, { token }),
   aiUsage: (token: string) => request<AiUsage>('/ai/usage', { token }),
+  analyze: (token: string, body: { kind: 'pdf' | 'jpeg'; pages: string[] }) =>
+    request<Analysis>('/ai/analyze', { method: 'POST', token, body: JSON.stringify(body) }),
+  ask: (token: string, id: string, body: { question: string; history: ChatTurn[] }) =>
+    request<AskAnswer>(`/documents/${encodeURIComponent(id)}/ask`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
+    }),
 };

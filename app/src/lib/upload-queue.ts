@@ -78,6 +78,16 @@ type Row = {
   session_uri: string | null;
   session_started_at: number | null;
   sha256: string | null;
+  meta: string | null;
+};
+
+/** What FourScan knows about a scan's content, sent to the index after upload. */
+export type ScanMeta = {
+  category?: string;
+  summary?: string[];
+  keyFields?: Record<string, string>;
+  /** Recognised text per page (kept by the server only when AI is on). */
+  pageTexts?: string[];
 };
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -106,6 +116,8 @@ function db() {
         sha256 TEXT
       );
     `);
+    const columns = await d.getAllAsync<{ name: string }>('PRAGMA table_info(uploads)');
+    if (!columns.some((c) => c.name === 'meta')) await d.execAsync('ALTER TABLE uploads ADD COLUMN meta TEXT');
     // A crash mid-upload leaves rows marked uploading; they simply resume.
     await d.runAsync(`UPDATE uploads SET status = 'queued' WHERE status = 'uploading'`);
     await importLegacy(d);
@@ -214,13 +226,19 @@ export async function loadQueue() {
 // Adding and removing
 
 /** Copies a finished scan into permanent storage and queues it. Never needs a connection. */
-export async function enqueue(input: { name: string; kind: ScanKind; sourceUri: string; pages: number }) {
+export async function enqueue(input: {
+  name: string;
+  kind: ScanKind;
+  sourceUri: string;
+  pages: number;
+  meta?: ScanMeta;
+}) {
   if (!dir.exists) dir.create({ intermediates: true });
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const dest = new File(dir, `${id}.${input.kind === 'pdf' ? 'pdf' : 'jpeg'}`);
   new File(input.sourceUri).copy(dest);
   await (await db()).runAsync(
-    `INSERT INTO uploads (id, name, kind, uri, pages, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO uploads (id, name, kind, uri, pages, size, created_at, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.name,
     input.kind,
@@ -228,6 +246,7 @@ export async function enqueue(input: { name: string; kind: ScanKind; sourceUri: 
     input.pages,
     dest.size ?? 0,
     new Date().toISOString(),
+    input.meta ? JSON.stringify(input.meta) : null,
   );
   await publish();
   return id;
@@ -346,20 +365,34 @@ async function process(row: Row, ctx: UploadContext) {
     await patch(row.id, { drive_file_id: driveFileId, status: 'indexing', bytes_sent: row.size });
   }
 
+  const meta = parseMeta(row.meta);
+  const text = (meta.pageTexts ?? []).join('\n\n').trim();
   await api.indexDocument(ctx.apiToken, {
     drive_file_id: driveFileId,
     kind: row.kind,
     title: row.name,
-    category: row.kind === 'pdf' ? 'document' : 'photo',
+    category: meta.category ?? (row.kind === 'pdf' ? 'other' : 'photo'),
     pages: row.pages,
     size: row.size,
     sha256: row.sha256,
+    summary: meta.summary ?? [],
+    key_fields: meta.keyFields ?? {},
+    ocr_excerpt: text ? text.slice(0, 2048) : null,
+    ocr_pages: text ? (meta.pageTexts ?? []).map((t) => t.slice(0, 20000)) : null,
   });
 
   // Safely in Drive and indexed: free the space on the phone.
   file.delete();
   await (await db()).runAsync('DELETE FROM uploads WHERE id = ?', row.id);
   await publish();
+}
+
+function parseMeta(raw: string | null): ScanMeta {
+  try {
+    return raw ? (JSON.parse(raw) as ScanMeta) : {};
+  } catch {
+    return {};
+  }
 }
 
 async function upload(row: Row, file: File, ctx: UploadContext): Promise<DriveFile> {

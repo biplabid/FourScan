@@ -75,7 +75,8 @@ function toPdfText(ocr: OcrResult): PdfText {
   };
 }
 
-export type PdfResult = { uri: string; text: string; searchable: boolean };
+/** pageTexts has one entry per page ('' where no text was found). */
+export type PdfResult = { uri: string; text: string; pageTexts: string[]; searchable: boolean };
 
 /**
  * Builds one searchable PDF/A-2b from the pages. Unrotated RGB/grey pages are embedded without
@@ -85,6 +86,7 @@ export async function pagesToPdf(
   pages: EditedPage[],
   title: string,
   onProgress?: (done: number, total: number) => void,
+  keywords?: string[],
 ): Promise<PdfResult> {
   const pdfPages: PdfPage[] = [];
   const texts: string[] = [];
@@ -100,13 +102,14 @@ export async function pagesToPdf(
     }
     const ocr = page.rotation % 360 === 0 && page.ocr !== undefined ? page.ocr : await ocrPage(uri);
     pdfPages.push({ jpeg, text: ocr ? toPdfText(ocr) : null });
-    if (ocr?.text) texts.push(ocr.text);
+    texts.push(ocr?.text ?? '');
   }
   onProgress?.(pages.length, pages.length);
   const out = workFile('pdf');
   out.create();
-  await out.write(buildPdf(pdfPages, { title }));
-  return { uri: out.uri, text: texts.join('\n\n'), searchable: texts.length > 0 };
+  await out.write(buildPdf(pdfPages, { title, keywords }));
+  const found = texts.filter((t) => t.trim());
+  return { uri: out.uri, text: found.join('\n\n'), pageTexts: texts, searchable: found.length > 0 };
 }
 
 /** Each page becomes a clean JPEG photo (q 92, no EXIF). */

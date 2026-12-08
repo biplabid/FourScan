@@ -49,7 +49,7 @@ export default function Onboarding() {
           <Card>
             <ToggleRow
               title="Use AI to name and organise my scans"
-              description="Sends only the recognised text of a scan, never the image. You can change this later in Settings. Arrives in a later update."
+              description="Sends only the recognised text of a scan, never the image. FourScan uses it to name, sort and summarise your scans. You can change this later in Settings."
               value={aiEnabled}
               onValueChange={setAiEnabled}
             />

@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'FourScan',
   slug: 'fourscan',
-  version: '0.3.0',
+  version: '0.4.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'fourscan',

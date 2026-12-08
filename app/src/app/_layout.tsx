@@ -39,6 +39,7 @@ function RootNavigator() {
           name="review"
           options={{ headerShown: true, title: 'Review scan', presentation: 'fullScreenModal' }}
         />
+        <Stack.Screen name="document/[id]" options={{ headerShown: true, title: 'Document' }} />
       </Stack.Protected>
     </Stack>
   );

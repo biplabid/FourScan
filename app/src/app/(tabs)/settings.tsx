@@ -10,6 +10,7 @@ import { useSession } from '@/context/session';
 import { api, type AiUsage } from '@/lib/api';
 import { isWeb } from '@/lib/config';
 import { driveFolderUrl } from '@/lib/drive';
+import { getCameraOnLaunch, setCameraOnLaunch } from '@/lib/scan-launch';
 
 function confirm(title: string, message: string, action: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
@@ -25,6 +26,16 @@ export default function Settings() {
   const { status, me, apiToken, signOut, updateSettings, deleteAccount } = useSession();
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOnLaunch, setCameraOnLaunchState] = useState(true);
+
+  useEffect(() => {
+    if (!isWeb) getCameraOnLaunch().then(setCameraOnLaunchState);
+  }, []);
+
+  function toggleCamera(on: boolean) {
+    setCameraOnLaunchState(on);
+    setCameraOnLaunch(on).catch(() => setCameraOnLaunchState(!on));
+  }
 
   useEffect(() => {
     if (apiToken) api.aiUsage(apiToken).then(setUsage).catch(() => null);
@@ -32,6 +43,14 @@ export default function Settings() {
 
   async function toggle(key: 'wifi_only' | 'ai_enabled', value: boolean) {
     setError(null);
+    if (key === 'ai_enabled' && !value) {
+      const ok = await confirm(
+        'Turn AI off?',
+        'FourScan will delete the scan text it keeps for "Ask this document". Your scans, names and summaries stay.',
+        'Turn off',
+      );
+      if (!ok) return;
+    }
     try {
       await updateSettings({ [key]: value });
     } catch (e) {
@@ -96,6 +115,14 @@ export default function Settings() {
 
       {!isWeb && me && (
         <Card>
+          {!isWeb && (
+            <ToggleRow
+              title="Open the camera when FourScan starts"
+              description="Start straight in the scanner. Off: FourScan opens on your Library."
+              value={cameraOnLaunch}
+              onValueChange={toggleCamera}
+            />
+          )}
           <ToggleRow
             title="Upload on Wi-Fi only"
             description="On mobile data, new scans wait on the phone until you are on Wi-Fi. You can still upload one batch with Upload now in the Library."
@@ -104,14 +131,17 @@ export default function Settings() {
           />
           <ToggleRow
             title="Use AI to name and organise my scans"
-            description="Only the recognised text is sent, never the image. Arrives in a later update."
+            description="Names, sorts and summarises new scans, and answers questions about them. Only the recognised text is sent (to Google Gemini, through FourScan), never the image. FourScan keeps the text of scans saved with AI on, so you can ask about them; turning AI off deletes it."
             value={me.settings.ai_enabled}
             onValueChange={(v) => toggle('ai_enabled', v)}
           />
+          {usage && !usage.available && (
+            <Notice text="AI is not set up on the FourScan server yet. New scans are named and sorted on the phone instead." />
+          )}
           {usage && (
             <ThemedText type="small" themeColor="textSecondary">
               AI this month: {usage.analyses_used}/{usage.analyses_limit} analyses ·{' '}
-              {usage.chats_used}/{usage.chats_limit} chat messages
+              {usage.chats_used}/{usage.chats_limit} questions
             </ThemedText>
           )}
         </Card>
@@ -125,7 +155,7 @@ export default function Settings() {
       </View>
 
       <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center' }}>
-        FourScan 0.1.0 · Phase 1 preview
+        FourScan 0.4.0 · preview
       </ThemedText>
     </Screen>
   );

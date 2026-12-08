@@ -25,6 +25,13 @@ class Settings(BaseSettings):
 
     ai_analyses_per_month: int = 30
     ai_chats_per_month: int = 50
+    # Safety cap on all AI calls per day across every user (guards the bill).
+    ai_calls_per_day: int = 5000
+
+    # Gemini API key from Google AI Studio, on a project with billing on (paid tier: prompts
+    # are not used to train Google's models). Empty = AI features are switched off.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     @property
     def client_ids(self) -> list[str]:

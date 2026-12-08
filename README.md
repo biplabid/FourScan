@@ -67,3 +67,21 @@ Scans go into an SQLite queue on the phone first (`app/src/lib/upload-queue.ts`)
 with resumable 8 MiB chunks, retrying with backoff; an interrupted upload continues where it stopped.
 "Upload on Wi-Fi only" holds them on mobile data (Library → **Upload now** overrides once). A
 background task (`expo-background-task`) also drains the queue while the app is closed.
+
+## AI (naming, categories, summaries, "Ask this document")
+
+The FourScan server calls Google Gemini (`backend/app/ai.py`); the app never holds an AI key and
+sends only recognised text, never images.
+
+1. In [Google AI Studio](https://aistudio.google.com/apikey), create an API key in the FourScan
+   Google Cloud project, with **billing turned on** (on the free tier Google may use prompts to
+   improve its products; on the paid tier it does not).
+2. Put it in `backend/.env` as `GEMINI_API_KEY=…` (optionally `GEMINI_MODEL`, default
+   `gemini-3.5-flash-lite`), then restart the backend. Without a key the AI features stay off and
+   scans are named and sorted on the phone by keywords (`app/src/lib/categories.ts`).
+3. In the app, Settings → **Use AI to name and organise my scans**.
+
+Limits per user per month: `AI_ANALYSES_PER_MONTH` (30) and `AI_CHATS_PER_MONTH` (50); failed calls
+are not counted, and re-analysing the same text is served from a 7-day cache. `AI_CALLS_PER_DAY`
+caps all users together. Scan text is kept on the server only for people with AI on, and is deleted
+with the document, when AI is turned off, and with the account.

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -6,6 +7,8 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, Notice, Screen } from '@/components/ui';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/session';
+import { api, type IndexedDocument } from '@/lib/api';
+import { categoryLabel } from '@/lib/categories';
 import { isWeb } from '@/lib/config';
 import { DriveError, listFiles, type DriveFile } from '@/lib/drive';
 import { formatBytes, formatDate } from '@/lib/naming';
@@ -32,7 +35,7 @@ function sinceFor(range: Range) {
 }
 
 export default function Library() {
-  const { status, me, googleToken } = useSession();
+  const { status, me, googleToken, apiToken } = useSession();
   const theme = useTheme();
   const [files, setFiles] = useState<DriveFile[]>([]);
   const queue = useUploadQueue();
@@ -44,6 +47,8 @@ export default function Library() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<DriveFile | null>(null);
+  // FourScan's index entries (category, summary, AI text) for the Drive files shown.
+  const [indexed, setIndexed] = useState<Record<string, IndexedDocument>>({});
 
   const drive = me?.drive;
   const online = status === 'signedIn' && !!drive;
@@ -64,6 +69,18 @@ export default function Library() {
         });
         setFiles((prev) => (pageToken ? [...prev, ...res.files] : res.files));
         setNextPage(res.nextPageToken);
+        if (apiToken && res.files.length) {
+          // Best effort: without the FourScan server the list still works, just plainer.
+          api
+            .documentsFor(apiToken, res.files.map((f) => f.id))
+            .then((docs) =>
+              setIndexed((prev) => ({
+                ...(pageToken ? prev : {}),
+                ...Object.fromEntries(docs.map((d) => [d.drive_file_id, d])),
+              })),
+            )
+            .catch(() => null);
+        }
       } catch (e) {
         setError(
           e instanceof DriveError && e.status === 401
@@ -74,7 +91,7 @@ export default function Library() {
         setLoading(false);
       }
     },
-    [online, drive, googleToken, search, kind, range],
+    [online, drive, googleToken, apiToken, search, kind, range],
   );
 
   // Reload when the search or filters change (debounced for typing).
@@ -155,7 +172,7 @@ export default function Library() {
               icon={s.kind === 'pdf' ? '📄' : '🖼'}
               title={s.name}
               subtitle={queueLabel(s, online ? queue.blockedBy : 'signedOut')}
-              warn={s.status === 'retrying'}
+              warn={s.status === 'retrying' && !s.driveFileId}
               progress={s.status === 'uploading' && s.size ? s.bytesSent / s.size : undefined}
               onPress={() => openLocalFile(s.uri, s.kind === 'pdf' ? 'application/pdf' : 'image/jpeg')}
             />
@@ -166,15 +183,25 @@ export default function Library() {
       {online && (
         <View style={styles.section}>
           {local.length > 0 && <ThemedText type="smallBold">In Google Drive</ThemedText>}
-          {files.map((f) => (
-            <Row
-              key={f.id}
-              icon={f.mimeType === 'application/pdf' ? '📄' : '🖼'}
-              title={f.name}
-              subtitle={`${f.mimeType === 'application/pdf' ? 'Document' : 'Photo'} · ${formatDate(f.createdTime)}${f.size ? ` · ${formatBytes(f.size)}` : ''}`}
-              onPress={() => (isWeb ? setPreview(f) : openDriveFile(f))}
-            />
-          ))}
+          {files.map((f) => {
+            const doc = indexed[f.id];
+            const label = doc ? categoryLabel(doc.category) : f.mimeType === 'application/pdf' ? 'Document' : 'Photo';
+            return (
+              <Row
+                key={f.id}
+                icon={f.mimeType === 'application/pdf' ? '📄' : '🖼'}
+                title={f.name}
+                subtitle={`${label} · ${formatDate(f.createdTime)}${f.size ? ` · ${formatBytes(f.size)}` : ''}`}
+                onPress={() =>
+                  doc
+                    ? router.push({ pathname: '/document/[id]', params: { id: doc.id, link: f.webViewLink ?? '' } })
+                    : isWeb
+                      ? setPreview(f)
+                      : openDriveFile(f)
+                }
+              />
+            );
+          })}
           {loading && <ActivityIndicator style={{ margin: Spacing.four }} />}
           {nextPage && !loading && (
             <Button variant="secondary" title="Load more" onPress={() => load(nextPage)} />
@@ -207,9 +234,11 @@ function queueLabel(item: QueueItem, block: QueueBlock): string {
     case 'uploading':
       return `Uploading ${item.size ? Math.floor((item.bytesSent / item.size) * 100) : 0}%${size}`;
     case 'indexing':
-      return 'Uploaded · finishing…';
+      return 'In Google Drive · finishing…';
     case 'retrying': {
       const mins = Math.max(1, Math.round((item.nextAttemptAt - Date.now()) / 60000));
+      // Already safe in Drive: only the FourScan server's index is behind. Not an error for the user.
+      if (item.driveFileId) return `In Google Drive · will finish syncing when the FourScan server is reachable (next try in about ${mins} min).`;
       return `${item.error ?? 'Upload failed'} Retrying in about ${mins} min.`;
     }
     default:

@@ -16,6 +16,7 @@ export type QueueItem = {
   error: string | null;
   driveFileId: string | null;
 };
+export type ScanMeta = { category?: string; summary?: string[]; keyFields?: Record<string, string>; pageTexts?: string[] };
 export type QueueBlock = 'offline' | 'wifi' | 'signedOut' | null;
 export type QueueState = { items: QueueItem[]; running: boolean; blockedBy: QueueBlock };
 

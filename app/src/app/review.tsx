@@ -4,14 +4,17 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, Notice, Screen } from '@/components/ui';
+import { Button, Card, Chip, Notice, Screen } from '@/components/ui';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/session';
 import { useTheme } from '@/hooks/use-theme';
+import { api, ApiError, type Analysis } from '@/lib/api';
+import { CATEGORIES, categoryLabel, guessCategory, guessTitle } from '@/lib/categories';
 import { CONFIDENT, classifyBatch, type Verdict } from '@/lib/classify';
 import { defaultScanName, withExtension } from '@/lib/naming';
 import { analysePage, clearWorkFiles, pagesToPdf, pagesToPhotos, type OcrResult } from '@/lib/page-tools';
 import { enqueue, runQueue, type ScanKind } from '@/lib/upload-queue';
+import { allowAutoOpen } from '@/lib/scan-launch';
 import { scanPages } from '@/lib/scanner';
 
 /** ocr: undefined = not analysed yet; null = no text found or OCR unavailable. */
@@ -22,7 +25,7 @@ const toPages = (uris: string[]): Page[] => uris.map((uri) => ({ id: `p${nextId+
 
 export default function Review() {
   const params = useLocalSearchParams<{ pages: string }>();
-  const { status } = useSession();
+  const { status, me, apiToken } = useSession();
   const theme = useTheme();
 
   const [pages, setPages] = useState<Page[]>(() => {
@@ -38,6 +41,10 @@ export default function Review() {
   const [busy, setBusy] = useState<'save' | 'scan' | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  const [chosenCategory, setChosenCategory] = useState<string | null>(null);
+  const [pickCategory, setPickCategory] = useState(false);
+  // AI answers, keyed by the scan's text, so an unchanged scan is never analysed twice.
+  const [aiResults, setAiResults] = useState<Record<string, { result?: Analysis; error?: string }>>({});
 
   // Classify each page once, in the background.
   const pending = pages.filter((p) => !p.verdict).map((p) => [p.id, p.uri]);
@@ -65,8 +72,44 @@ export default function Review() {
   const detected = detecting ? null : classifyBatch(pages.map((p) => p.verdict!));
   const autoKind: ScanKind = detected?.kind === 'photo' ? 'jpeg' : 'pdf';
   const kind = chosen ?? autoKind;
-  const name = customName ?? defaultScanName(kind, createdAt);
   const unsure = !chosen && detected !== null && detected.confidence < CONFIDENT;
+
+  // ---- Naming and sorting: AI when it is on, otherwise a keyword guess on the phone.
+  const pageTexts = pages.map((p) => p.ocr?.text ?? '');
+  const allText = pageTexts.join('\n\n');
+  const aiOn = status === 'signedIn' && !!apiToken && !!me?.settings.ai_enabled;
+  const aiKey = JSON.stringify([...pageTexts].sort());
+  const wantAi = aiOn && !detecting && kind === 'pdf' && allText.trim().length >= 20;
+  const ai = wantAi ? aiResults[aiKey] : undefined;
+  const aiWorking = wantAi && !ai;
+
+  useEffect(() => {
+    if (!wantAi || aiResults[aiKey] || !apiToken) return;
+    let cancelled = false;
+    // A short pause, so quick retakes or deletions do not each cost an analysis.
+    const timer = setTimeout(async () => {
+      let entry: { result?: Analysis; error?: string };
+      try {
+        entry = { result: await api.analyze(apiToken, { kind: 'pdf', pages: pageTexts }) };
+      } catch (e) {
+        entry = { error: e instanceof ApiError && e.status === 429 ? e.message : 'unavailable' };
+      }
+      if (!cancelled) setAiResults((r) => ({ ...r, [aiKey]: entry }));
+    }, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // pageTexts is fully described by aiKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantAi, aiKey, apiToken, aiResults]);
+
+  const guessed = guessCategory(allText);
+  const suggestion = ai?.result;
+  const category = kind === 'jpeg' ? 'photo' : (chosenCategory ?? suggestion?.category ?? guessed);
+  const suggestedName =
+    kind === 'pdf' ? suggestion?.title || (aiWorking ? null : guessTitle(allText, guessed, createdAt)) : null;
+  const name = customName ?? suggestedName ?? defaultScanName(kind, createdAt);
 
   function rotate(id: string) {
     setPages((ps) => ps.map((p) => (p.id === id ? { ...p, rotation: (p.rotation + 90) % 360 } : p)));
@@ -109,21 +152,44 @@ export default function Review() {
     try {
       if (kind === 'pdf') {
         const fileName = withExtension(name, 'pdf');
-        const pdf = await pagesToPdf(pages, fileName.replace(/\.pdf$/i, ''), (done, total) =>
-          setProgress(done < total ? `Making a searchable PDF… page ${done + 1} of ${total}` : 'Saving…'),
+        const pdf = await pagesToPdf(
+          pages,
+          fileName.replace(/\.pdf$/i, ''),
+          (done, total) =>
+            setProgress(done < total ? `Making a searchable PDF… page ${done + 1} of ${total}` : 'Saving…'),
+          category === 'other' ? undefined : [categoryLabel(category)],
         );
-        await enqueue({ name: fileName, kind: 'pdf', sourceUri: pdf.uri, pages: pages.length });
+        await enqueue({
+          name: fileName,
+          kind: 'pdf',
+          sourceUri: pdf.uri,
+          pages: pages.length,
+          meta: {
+            category,
+            summary: suggestion?.summary,
+            keyFields: suggestion?.key_fields,
+            // The text goes to FourScan only for people who turned AI on.
+            pageTexts: aiOn && pdf.searchable ? pdf.pageTexts : undefined,
+          },
+        });
       } else {
         setProgress('Saving…');
         const photos = await pagesToPhotos(pages);
         for (const [i, uri] of photos.entries()) {
           const pageName = photos.length > 1 ? `${name}_${i + 1}` : name;
-          await enqueue({ name: withExtension(pageName, 'jpeg'), kind: 'jpeg', sourceUri: uri, pages: 1 });
+          await enqueue({
+            name: withExtension(pageName, 'jpeg'),
+            kind: 'jpeg',
+            sourceUri: uri,
+            pages: 1,
+            meta: { category: 'photo' },
+          });
         }
       }
       clearWorkFiles();
       // Safe on the phone now; the queue uploads in the background (Library shows progress).
       runQueue();
+      allowAutoOpen();
       router.replace('/');
     } catch (e) {
       setMessage({ tone: 'error', text: (e as Error).message });
@@ -227,7 +293,20 @@ export default function Review() {
             />
           )}
 
-          <ThemedText type="smallBold">Name</ThemedText>
+          <View style={styles.row}>
+            <ThemedText type="smallBold">Name</ThemedText>
+            {kind === 'pdf' && customName === null && (
+              <ThemedText type="small" themeColor="textSecondary">
+                {aiWorking
+                  ? 'FourScan AI is reading this scan…'
+                  : suggestion
+                    ? 'Suggested by AI'
+                    : suggestedName
+                      ? 'Suggested from the text'
+                      : ''}
+              </ThemedText>
+            )}
+          </View>
           <TextInput
             value={name}
             onChangeText={setCustomName}
@@ -240,6 +319,61 @@ export default function Review() {
             {withExtension(pages.length > 1 && kind === 'jpeg' ? `${name}_1` : name, kind)}
             {pages.length > 1 && kind === 'jpeg' ? ' …' : ''}
           </ThemedText>
+          {ai?.error && ai.error !== 'unavailable' && <Notice text={ai.error} />}
+
+          {kind === 'pdf' && (
+            <>
+              <View style={styles.row}>
+                <ThemedText type="smallBold">Category</ThemedText>
+                <Pressable accessibilityRole="button" onPress={() => setPickCategory((v) => !v)} hitSlop={8}>
+                  <ThemedText type="small" style={{ color: Brand.ember }}>
+                    {pickCategory ? 'Done' : 'Change'}
+                  </ThemedText>
+                </Pressable>
+              </View>
+              <View style={styles.chips}>
+                {pickCategory ? (
+                  CATEGORIES.map((c) => (
+                    <Chip
+                      key={c}
+                      label={categoryLabel(c)}
+                      selected={category === c}
+                      onPress={() => {
+                        setChosenCategory(c);
+                        setPickCategory(false);
+                      }}
+                    />
+                  ))
+                ) : (
+                  <Chip label={categoryLabel(category)} selected onPress={() => setPickCategory(true)} />
+                )}
+              </View>
+            </>
+          )}
+
+          {kind === 'pdf' && suggestion && (suggestion.summary.length > 0 || Object.keys(suggestion.key_fields).length > 0) && (
+            <Card style={{ gap: Spacing.two }}>
+              <ThemedText type="smallBold">AI summary</ThemedText>
+              {suggestion.summary.map((line, i) => (
+                <ThemedText key={i} type="small">
+                  • {line}
+                </ThemedText>
+              ))}
+              {Object.entries(suggestion.key_fields).map(([label, value]) => (
+                <View key={label} style={styles.field}>
+                  <ThemedText type="small" themeColor="textSecondary" style={{ flex: 1 }}>
+                    {label}
+                  </ThemedText>
+                  <ThemedText type="small" style={{ flex: 1.4, textAlign: 'right' }} selectable>
+                    {value}
+                  </ThemedText>
+                </View>
+              ))}
+              <ThemedText type="small" themeColor="textSecondary">
+                AI can be wrong. Check important details against the scan.
+              </ThemedText>
+            </Card>
+          )}
         </>
       )}
 
@@ -322,6 +456,7 @@ const styles = StyleSheet.create({
   addPage: { borderWidth: 2, borderStyle: 'dashed', gap: Spacing.one },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Spacing.two },
   chips: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
+  field: { flexDirection: 'row', gap: Spacing.two, justifyContent: 'space-between' },
   input: {
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.three,
