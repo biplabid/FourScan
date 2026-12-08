@@ -1,18 +1,53 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { Brand } from '@/constants/theme';
+import { SessionProvider, useSession } from '@/context/session';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function RootNavigator() {
+  const { status, me } = useSession();
+
+  useEffect(() => {
+    if (status !== 'loading') SplashScreen.hideAsync();
+  }, [status]);
+
+  if (status === 'loading') return null;
+
+  const signedIn = status === 'signedIn';
+  const ready = (signedIn && !!me?.drive) || status === 'preview';
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={status === 'signedOut'}>
+        <Stack.Screen name="welcome" />
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !me?.drive}>
+        <Stack.Screen name="onboarding" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="review"
+          options={{ headerShown: true, title: 'Review scan', presentation: 'fullScreenModal' }}
+        />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  return (
+    <ThemeProvider value={{ ...base, colors: { ...base.colors, primary: Brand.ember } }}>
+      <SessionProvider>
+        <RootNavigator />
+      </SessionProvider>
     </ThemeProvider>
   );
 }
