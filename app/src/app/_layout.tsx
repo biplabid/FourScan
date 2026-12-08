@@ -5,11 +5,15 @@ import { useColorScheme } from 'react-native';
 
 import { Brand } from '@/constants/theme';
 import { SessionProvider, useSession } from '@/context/session';
+import { useUploadManager } from '@/hooks/use-upload-manager';
+// Defines the background upload task; must load with the bundle.
+import '@/lib/background-upload';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { status, me } = useSession();
+  useUploadManager();
 
   useEffect(() => {
     if (status !== 'loading') SplashScreen.hideAsync();

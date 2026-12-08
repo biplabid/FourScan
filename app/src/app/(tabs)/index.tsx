@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FilePreview, openDriveFile, openLocalFile } from '@/components/file-preview';
@@ -10,8 +9,9 @@ import { useSession } from '@/context/session';
 import { isWeb } from '@/lib/config';
 import { DriveError, listFiles, type DriveFile } from '@/lib/drive';
 import { formatBytes, formatDate } from '@/lib/naming';
-import { listLocalScans, uploadPending, type LocalScan } from '@/lib/scan-store';
+import { runQueue, type QueueBlock, type QueueItem } from '@/lib/upload-queue';
 import { useTheme } from '@/hooks/use-theme';
+import { useUploadQueue } from '@/hooks/use-upload-queue';
 
 type Kind = 'all' | 'pdf' | 'jpeg';
 type Range = 'any' | '7' | '30' | '365';
@@ -32,10 +32,11 @@ function sinceFor(range: Range) {
 }
 
 export default function Library() {
-  const { status, me, apiToken, googleToken } = useSession();
+  const { status, me, googleToken } = useSession();
   const theme = useTheme();
   const [files, setFiles] = useState<DriveFile[]>([]);
-  const [local, setLocal] = useState<LocalScan[]>([]);
+  const queue = useUploadQueue();
+  const local = queue.items;
   const [nextPage, setNextPage] = useState<string | undefined>();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<Kind>('all');
@@ -43,7 +44,6 @@ export default function Library() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<DriveFile | null>(null);
-  const [syncing, setSyncing] = useState(false);
 
   const drive = me?.drive;
   const online = status === 'signedIn' && !!drive;
@@ -83,23 +83,13 @@ export default function Library() {
     return () => clearTimeout(t);
   }, [load]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!isWeb) listLocalScans().then(setLocal);
-    }, []),
-  );
-
-  async function syncNow() {
-    if (!online || !drive || !apiToken) return;
-    setSyncing(true);
-    try {
-      await uploadPending({ googleToken: await googleToken(), apiToken, folders: drive });
-    } finally {
-      setLocal(await listLocalScans());
-      setSyncing(false);
-      load();
-    }
-  }
+  // When uploads finish, refresh the Drive list so the new files appear.
+  const pendingCount = local.length;
+  const previousCount = useRef(pendingCount);
+  useEffect(() => {
+    if (pendingCount < previousCount.current) load();
+    previousCount.current = pendingCount;
+  }, [pendingCount, load]);
 
   const empty = !loading && files.length === 0 && local.length === 0;
 
@@ -145,22 +135,28 @@ export default function Library() {
           <View style={styles.sectionHead}>
             <ThemedText type="smallBold">On this phone ({local.length})</ThemedText>
             {online && (
-              <Button variant="secondary" title="Upload now" onPress={syncNow} busy={syncing} />
+              <Button
+                variant="secondary"
+                title="Upload now"
+                onPress={() => runQueue({ force: true })}
+                busy={queue.running}
+              />
             )}
           </View>
+          {online && queue.blockedBy === 'wifi' && (
+            <Notice text="Waiting for Wi-Fi (Settings → Upload on Wi-Fi only). Tap Upload now to use mobile data this time." />
+          )}
+          {online && queue.blockedBy === 'offline' && (
+            <Notice text="You are offline. Scans are safe on this phone and upload when you are back online." />
+          )}
           {local.map((s) => (
             <Row
               key={s.id}
               icon={s.kind === 'pdf' ? '📄' : '🖼'}
               title={s.name}
-              subtitle={
-                s.status === 'failed'
-                  ? `Upload failed: ${s.error ?? 'unknown error'}`
-                  : s.status === 'uploading'
-                    ? 'Uploading…'
-                    : 'Waiting to upload'
-              }
-              warn={s.status === 'failed'}
+              subtitle={queueLabel(s, online ? queue.blockedBy : 'signedOut')}
+              warn={s.status === 'retrying'}
+              progress={s.status === 'uploading' && s.size ? s.bytesSent / s.size : undefined}
               onPress={() => openLocalFile(s.uri, s.kind === 'pdf' ? 'application/pdf' : 'image/jpeg')}
             />
           ))}
@@ -205,18 +201,40 @@ export default function Library() {
   );
 }
 
+function queueLabel(item: QueueItem, block: QueueBlock): string {
+  const size = item.size ? ` · ${formatBytes(item.size)}` : '';
+  switch (item.status) {
+    case 'uploading':
+      return `Uploading ${item.size ? Math.floor((item.bytesSent / item.size) * 100) : 0}%${size}`;
+    case 'indexing':
+      return 'Uploaded · finishing…';
+    case 'retrying': {
+      const mins = Math.max(1, Math.round((item.nextAttemptAt - Date.now()) / 60000));
+      return `${item.error ?? 'Upload failed'} Retrying in about ${mins} min.`;
+    }
+    default:
+      if (block === 'signedOut') return `Kept on this phone${size}`;
+      if (block === 'wifi') return `Waiting for Wi-Fi${size}`;
+      if (block === 'offline') return `Waiting for a connection${size}`;
+      return `Waiting to upload${size}`;
+  }
+}
+
 function Row({
   icon,
   title,
   subtitle,
   onPress,
   warn,
+  progress,
 }: {
   icon: string;
   title: string;
   subtitle: string;
   onPress: () => void;
   warn?: boolean;
+  /** 0–1: shows a progress bar under the row. */
+  progress?: number;
 }) {
   const theme = useTheme();
   return (
@@ -233,6 +251,14 @@ function Row({
         <ThemedText type="small" style={{ color: warn ? Brand.danger : theme.textSecondary }}>
           {subtitle}
         </ThemedText>
+        {progress !== undefined && (
+          <View
+            style={[styles.bar, { backgroundColor: theme.backgroundElement }]}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}>
+            <View style={[styles.barFill, { width: `${Math.round(progress * 100)}%` }]} />
+          </View>
+        )}
       </View>
     </Pressable>
   );
@@ -259,5 +285,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
   },
   rowIcon: { fontSize: 24 },
+  bar: { height: 4, borderRadius: 2, marginTop: 4, overflow: 'hidden' },
+  barFill: { height: 4, backgroundColor: Brand.ember },
   empty: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.six },
 });

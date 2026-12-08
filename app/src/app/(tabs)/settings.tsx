@@ -98,7 +98,7 @@ export default function Settings() {
         <Card>
           <ToggleRow
             title="Upload on Wi-Fi only"
-            description="Takes effect with the offline upload queue in a later update."
+            description="On mobile data, new scans wait on the phone until you are on Wi-Fi. You can still upload one batch with Upload now in the Library."
             value={me.settings.wifi_only}
             onValueChange={(v) => toggle('wifi_only', v)}
           />

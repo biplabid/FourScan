@@ -10,6 +10,7 @@ import {
   signOutGoogle,
 } from '@/lib/google-auth';
 import { storage } from '@/lib/storage';
+import { ME_KEY, TOKEN_KEY } from '@/lib/session-store';
 
 type Status = 'loading' | 'signedOut' | 'signedIn' | 'preview';
 
@@ -25,9 +26,6 @@ type SessionValue = {
   deleteAccount: () => Promise<void>;
   googleToken: () => Promise<string>;
 };
-
-const TOKEN_KEY = 'fourscan.session';
-const ME_KEY = 'fourscan.me';
 
 const SessionContext = createContext<SessionValue | null>(null);
 

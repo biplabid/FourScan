@@ -13,3 +13,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# PDF/A samples written by app/scripts/pdfa-samples.ts
+pdfa-samples/

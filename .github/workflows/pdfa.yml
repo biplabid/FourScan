@@ -1,0 +1,86 @@
+# Validates FourScan's PDF writer against PDF/A-2b with veraPDF (architecture §6 and §17).
+name: PDF/A validation
+
+on:
+  push:
+    paths:
+      - 'app/src/lib/pdf.ts'
+      - 'app/src/lib/glyphless-font.ts'
+      - 'app/src/lib/jpeg.ts'
+      - 'app/src/lib/srgb-icc.ts'
+      - 'app/scripts/pdfa-samples.ts'
+      - '.github/workflows/pdfa.yml'
+  pull_request:
+    paths:
+      - 'app/src/lib/pdf.ts'
+      - 'app/src/lib/glyphless-font.ts'
+      - 'app/src/lib/jpeg.ts'
+      - 'app/src/lib/srgb-icc.ts'
+      - 'app/scripts/pdfa-samples.ts'
+      - '.github/workflows/pdfa.yml'
+  workflow_dispatch:
+
+jobs:
+  verapdf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Write sample PDFs
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npx --yes tsx@4 scripts/pdfa-samples.ts ../pdfa-samples
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install veraPDF
+        run: |
+          curl -sSL -o verapdf.zip https://software.verapdf.org/releases/verapdf-installer.zip
+          unzip -q verapdf.zip
+          cat > auto-install.xml <<XML
+          <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+          <AutomatedInstallation langpack="eng">
+            <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+            <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+              <installpath>$HOME/verapdf</installpath>
+            </com.izforge.izpack.panels.target.TargetPanel>
+            <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+              <pack index="0" name="veraPDF GUI" selected="true"/>
+              <pack index="1" name="veraPDF Batch files" selected="true"/>
+              <pack index="2" name="veraPDF Validation model" selected="false"/>
+              <pack index="3" name="veraPDF Documentation" selected="false"/>
+              <pack index="4" name="veraPDF Sample Plugins" selected="false"/>
+            </com.izforge.izpack.panels.packs.PacksPanel>
+            <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+            <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+          </AutomatedInstallation>
+          XML
+          java -jar verapdf-greenfield-*/verapdf-izpack-installer-*.jar auto-install.xml
+
+      - name: Validate PDF/A-2b
+        run: |
+          "$HOME/verapdf/verapdf" --flavour 2b --format text pdfa-samples/*.pdf | tee report.txt
+          "$HOME/verapdf/verapdf" --flavour 2b --format mrr pdfa-samples/*.pdf > report.xml || true
+          if grep -q '^FAIL' report.txt || ! grep -q '^PASS' report.txt; then
+            echo "::error::PDF/A-2b validation failed (see the veraPDF report artifact)."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdfa-report
+          path: |
+            report.txt
+            report.xml
+            pdfa-samples/

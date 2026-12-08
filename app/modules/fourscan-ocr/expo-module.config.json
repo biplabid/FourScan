@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["FourScanOcrModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.fourscanocr.FourScanOcrModule"]
+  }
+}

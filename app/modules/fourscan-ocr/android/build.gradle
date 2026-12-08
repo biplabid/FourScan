@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.biplab.fourscan'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.fourscanocr"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  // ML Kit Text Recognition v2, Latin script, model bundled in the app (works offline).
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

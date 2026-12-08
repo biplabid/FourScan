@@ -199,6 +199,7 @@ export async function downloadFile(token: string, fileId: string): Promise<Blob>
 export async function startResumableUpload(
   token: string,
   metadata: { name: string; mimeType: string; parents: string[]; appProperties?: Record<string, string> },
+  size?: number,
 ): Promise<string> {
   const res = await driveFetch(
     token,
@@ -208,6 +209,7 @@ export async function startResumableUpload(
       headers: {
         'Content-Type': 'application/json; charset=UTF-8',
         'X-Upload-Content-Type': metadata.mimeType,
+        ...(size !== undefined ? { 'X-Upload-Content-Length': String(size) } : {}),
       },
       body: JSON.stringify(metadata),
     },

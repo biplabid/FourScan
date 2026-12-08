@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'FourScan',
   slug: 'fourscan',
-  version: '0.1.0',
+  version: '0.3.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'fourscan',
@@ -57,6 +57,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     'expo-secure-store',
     'expo-sharing',
+    'expo-sqlite',
+    // Uploads the queue while the app is closed (iOS background modes, Android WorkManager).
+    'expo-background-task',
     ...(iosUrlScheme
       ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]]
       : []),
