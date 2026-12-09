@@ -211,6 +211,29 @@ def test_production_refuses_unsafe_settings():
     assert safe.production_problems() == []
 
 
+def test_docs_hidden_in_production(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    get_settings.cache_clear()
+    dev = TestClient(create_app(store=MemoryStore(), verifier=FakeVerifier()))
+    assert dev.get("/docs").status_code == 200
+    for k, v in {
+        "ENVIRONMENT": "production",
+        "STORE": "mongo",
+        "JWT_SECRET": "x" * 48,
+        "GOOGLE_CLIENT_IDS": "abc",
+        "CORS_ORIGINS": "",
+        "LOADTEST_MODE": "false",
+    }.items():
+        monkeypatch.setenv(k, v)
+    get_settings.cache_clear()
+    try:
+        prod = TestClient(create_app(store=MemoryStore(), verifier=FakeVerifier()))
+    finally:
+        get_settings.cache_clear()
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert prod.get(path).status_code == 404
+
+
 def test_chain_built_from_settings_in_order(monkeypatch):
     from app.main import build_ai
 

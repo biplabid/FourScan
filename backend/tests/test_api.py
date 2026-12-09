@@ -127,3 +127,36 @@ def test_delete_account_removes_everything(client):
     assert client.delete("/api/me", headers=headers).status_code == 204
     assert client.get("/api/me", headers=headers).status_code == 401
     assert client.store.documents == {}
+
+
+def test_deleted_account_token_finds_nothing(client):
+    # Read-only routes trust the session token without a database lookup; after the account
+    # is deleted its leftover token must still see nothing and change nothing.
+    headers, _ = sign_in(client)
+    created = client.post(
+        "/api/documents", headers=headers, json={"drive_file_id": "f", "kind": "pdf", "title": "x"}
+    ).json()
+    assert client.delete("/api/me", headers=headers).status_code == 204
+    assert client.get("/api/documents", headers=headers).json() == []
+    assert client.get(f"/api/documents/{created['id']}", headers=headers).status_code == 404
+    assert client.delete(f"/api/documents/{created['id']}", headers=headers).status_code == 404
+    new_doc = {"drive_file_id": "g", "kind": "pdf", "title": "y"}
+    assert client.post("/api/documents", headers=headers, json=new_doc).status_code == 401
+    assert client.get("/api/documents").status_code == 401  # no token at all
+
+
+def test_read_routes_skip_user_lookup(client, monkeypatch):
+    headers, _ = sign_in(client)
+    calls = []
+    original = client.store.get_user
+
+    async def counting(user_id):
+        calls.append(user_id)
+        return await original(user_id)
+
+    monkeypatch.setattr(client.store, "get_user", counting)
+    client.get("/api/documents", headers=headers)
+    client.get("/api/ai/usage", headers=headers)
+    assert calls == []
+    client.get("/api/me", headers=headers)
+    assert len(calls) == 1

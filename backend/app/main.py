@@ -128,11 +128,15 @@ def issue_session(user_id: str, settings: Settings) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-async def current_user(
+def session_user_id(
     request: Request,
-    store: Annotated[Store, Depends(get_store)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> dict[str, Any]:
+) -> str:
+    """The signed-in user's id, from the session token alone (no database call).
+
+    Enough for routes that only read or delete the caller's own records: every query is
+    scoped to this id, so a deleted account's leftover token finds nothing.
+    """
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in.")
@@ -140,7 +144,15 @@ async def current_user(
         claims = jwt.decode(header[7:], settings.jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired. Sign in again.")
-    user = await store.get_user(claims["sub"])
+    return claims["sub"]
+
+
+async def current_user(
+    user_id: Annotated[str, Depends(session_user_id)],
+    store: Annotated[Store, Depends(get_store)],
+) -> dict[str, Any]:
+    """The full user record, for routes that need the account's current settings (AI on/off)."""
+    user = await store.get_user(user_id)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account not found.")
     return user
@@ -148,6 +160,7 @@ async def current_user(
 
 StoreDep = Annotated[Store, Depends(get_store)]
 UserDep = Annotated[dict[str, Any], Depends(current_user)]
+UserIdDep = Annotated[str, Depends(session_user_id)]  # cheaper: no database call
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 AiDep = Annotated[AiClient, Depends(get_ai)]
 
@@ -274,8 +287,8 @@ async def index_document(
 
 
 @router.get("/documents/{doc_id}")
-async def get_document(doc_id: str, user: UserDep, store: StoreDep):
-    doc = await store.get_document(user["_id"], doc_id)
+async def get_document(doc_id: str, user_id: UserIdDep, store: StoreDep):
+    doc = await store.get_document(user_id, doc_id)
     if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
     return document_out(doc)
@@ -283,7 +296,7 @@ async def get_document(doc_id: str, user: UserDep, store: StoreDep):
 
 @router.get("/documents")
 async def list_documents(
-    user: UserDep,
+    user_id: UserIdDep,
     store: StoreDep,
     q: str | None = Query(default=None, max_length=200),
     category: str | None = Query(default=None, max_length=40),
@@ -291,13 +304,13 @@ async def list_documents(
     drive_ids: str | None = Query(default=None, max_length=20_000),
 ):
     ids = [i for i in drive_ids.split(",") if i][:200] if drive_ids is not None else None
-    docs = await store.list_documents(user["_id"], q, category, limit, ids)
+    docs = await store.list_documents(user_id, q, category, limit, ids)
     return [document_out(d) for d in docs]
 
 
 @router.delete("/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document(doc_id: str, user: UserDep, store: StoreDep):
-    if not await store.delete_document(user["_id"], doc_id):
+async def delete_document(doc_id: str, user_id: UserIdDep, store: StoreDep):
+    if not await store.delete_document(user_id, doc_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
 
 
@@ -377,9 +390,9 @@ async def ask_document(
 
 
 @router.get("/ai/usage")
-async def ai_usage(request: Request, user: UserDep, store: StoreDep, settings: SettingsDep):
+async def ai_usage(request: Request, user_id: UserIdDep, store: StoreDep, settings: SettingsDep):
     month = this_month()
-    usage = await store.get_usage(user["_id"], month)
+    usage = await store.get_usage(user_id, month)
     policy = user_policy(request, settings)
     return {
         "month": month,
@@ -457,7 +470,16 @@ def create_app(
         if mongo is not None:
             await mongo.close()
 
-    app = FastAPI(title="FourScan API", version="0.5.0", lifespan=lifespan)
+    # No interactive docs or OpenAPI schema in production: they only map the API for strangers.
+    public_docs = settings.environment != "production"
+    app = FastAPI(
+        title="FourScan API",
+        version="0.5.0",
+        lifespan=lifespan,
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
+    )
     app.add_middleware(
         RateLimitMiddleware,
         per_minute=settings.rate_limit_per_minute,

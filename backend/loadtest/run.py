@@ -36,6 +36,7 @@ class Stats:
         self.latency: dict[str, list[float]] = defaultdict(list)
         self.status: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
         self.errors: dict[str, int] = defaultdict(int)
+        self.client_errors: dict[str, int] = defaultdict(int)  # 4xx details, to explain them
 
     def record(self, name: str, seconds: float, status: int | None):
         self.latency[name].append(seconds)
@@ -61,6 +62,8 @@ async def call(stats: Stats, name: str, client: Session, method: str, url: str, 
     try:
         res = await client.request(method, url, **kw)
         stats.record(name, time.perf_counter() - start, res.status_code)
+        if 400 <= res.status_code < 500 and res.status_code != 429:
+            stats.client_errors[f"{res.status_code} {res.text[:90]}"] += 1
         return res
     except httpx.HTTPError:
         stats.record(name, time.perf_counter() - start, None)

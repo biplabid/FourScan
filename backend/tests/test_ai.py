@@ -180,7 +180,8 @@ def test_get_document(client):
 
 
 def test_ai_not_configured(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "")
+    for key in ("GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY"):
+        monkeypatch.setenv(key, "")
     get_settings.cache_clear()
     try:
         app = create_app(store=MemoryStore(), verifier=FakeVerifier())

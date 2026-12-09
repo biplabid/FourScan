@@ -95,31 +95,62 @@ Run it against a **staging** service (a second Cloud Run service with its own em
 never against production. It needs load-test mode (fake Google sign-in, fake AI, so it is free):
 
 ```powershell
-gcloud run deploy fourscan-api-staging --source . --allow-unauthenticated `
-  --set-env-vars "STORE=memory,LOADTEST_MODE=true,AUTH_RATE_LIMIT_PER_MINUTE=1000000,AI_ANALYSES_PER_MONTH=1000000,AI_CHATS_PER_MONTH=1000000,AI_CALLS_PER_DAY=100000000,GOOGLE_CLIENT_IDS=x" `
-  --max-instances 10
-# From a different machine or several terminals (one generator process handles ~100 users well):
-python loadtest/run.py --base-url https://fourscan-api-staging-….run.app --users 100 --duration 120 --id-offset 0
-python loadtest/run.py --base-url https://fourscan-api-staging-….run.app --users 100 --duration 120 --id-offset 1000
+# Staging on the same Atlas cluster, separate database (or a separate cluster):
+gcloud run deploy fourscan-api-staging --source . --project fourscan --region asia-south1 --quiet `
+  --allow-unauthenticated --max-instances 10 `
+  --set-env-vars "^@^STORE=mongo@MONGO_DB=fourscan_loadtest@LOADTEST_MODE=true@RATE_LIMIT_PER_MINUTE=1000000@AUTH_RATE_LIMIT_PER_MINUTE=1000000@AI_ANALYSES_PER_MONTH=1000000@AI_CHATS_PER_MONTH=1000000@AI_CALLS_PER_DAY=100000000@GOOGLE_CLIENT_IDS=x@CORS_ORIGINS=" `
+  --set-secrets "MONGO_URL=fourscan-mongo-url:latest"
+# Wait 2 minutes after creating it (see below), then from several terminals
+# (one generator process handles ~100 users well):
+python loadtest/run.py --base-url https://fourscan-api-staging-….run.app --users 100 --duration 120 --id-offset 10000
+python loadtest/run.py --base-url https://fourscan-api-staging-….run.app --users 100 --duration 120 --id-offset 11000
 # …
-gcloud run services delete fourscan-api-staging   # afterwards
+# Afterwards, always (load-test mode accepts fake sign-ins):
+gcloud run services delete fourscan-api-staging --project fourscan --region asia-south1
+# and drop the fourscan_loadtest database in Atlas.
 ```
 
-`STORE=memory` keeps one copy of the data per instance, which is fine for measuring the API but
-not the database. For a full test, point staging at a separate Atlas cluster instead.
+- `STORE=memory` only works with `--max-instances 1`: each instance has its own users, so a
+  session made on one instance is "Account not found" on another. Use it only to measure one
+  instance without the database.
+- In the first ~1 minute after a service is **created**, Cloud Run's front end may answer 401
+  "The access token could not be verified" to requests that carry a bearer token, while
+  `--allow-unauthenticated` takes effect. These never reach the app (no instance ID in the
+  logs). Wait before testing.
+- The report lists 4xx response texts, to explain any that appear.
+- Client-side times include the generator PC and its internet link; read the server-side
+  latency from the Cloud Run request logs (`httpRequest.latency`) as well.
 
-Local results (2026-12-08, one Uvicorn process on the development PC, memory store, fake AI
-with 0.8–2.5 s delays):
+### Results on Cloud Run (2026-12-09, asia-south1, 1 vCPU / 512 MiB, fake AI 0.8–2.5 s)
+
+Generators ran on the development PC in India (5 or 10 processes of 100 users each).
+
+| Setup | Users | Requests/s | Client median | Server-side list p50 / p95 | Errors |
+|---|---|---|---|---|---|
+| Atlas M0 (free), up to 10 instances | 100 | ~30 | ~250 ms | – | 0 |
+| Atlas M0 (free), up to 10 instances | 500 | ~50 | ~5 s | 4.7 s / 12 s (9 instances) | ~0.4% connection errors |
+| Memory store, 1 instance | 500 | ~148 | ~255 ms | – | 0 |
+| Memory store, 1 instance | 1,000 | ~150 | ~3.3 s | 12 ms / 43 ms | ~0.4% connection errors |
+
+What this shows:
+
+- **The database is the bottleneck.** On the free Atlas M0 tier, the API slowed to seconds at
+  about 50 requests/s even with 9 instances; without the database, one instance served three
+  times that in about 12 ms. M0 is a shared cluster with a throughput cap. Before real traffic,
+  move to Atlas Flex or a dedicated M10+ in GCP Mumbai, and repeat this test.
+- **One API instance is not the limit.** At 1,000 users the server answered in 12 ms (p50); the
+  seconds seen by the client came from the single PC running ten generators. To find an
+  instance's ceiling, generate load from several machines (or a VM in asia-south1).
+- Each request makes several database calls (session user, quota, document), so database
+  operations per second ≈ 3 × API requests per second.
+
+### Earlier local results (2026-12-08, one Uvicorn process on the development PC, memory store)
 
 | Simultaneous users | Requests/s | Typical request p95 | Errors |
 |---|---|---|---|
 | 100 (1 generator) | ~35 | 25–45 ms | 0 |
 | 500 (5 generators) | ~170 | 46–52 ms | 0 |
 | 1,000 (10 generators) | ~210 | 3.5–5 s | ~2% connection errors, no server errors |
-
-At 1,000 users the single process was saturated while the same PC also ran ten load generators,
-so this row says "one instance is full", not where the limit is; on Cloud Run, more instances
-start at `--concurrency 80`. Confirm with the staging test above.
 
 ## 7. Operations checklist
 
