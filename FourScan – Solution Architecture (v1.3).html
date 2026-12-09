@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FourScan – Solution Architecture (v1.3)</title>
+<style>
+  :root{
+    --ink:#14161c; --muted:#5b6472; --line:#e4e7ec; --bg:#ffffff; --soft:#f6f7f9;
+    --accent:#e4572e; --blue:#2563eb; --green:#15803d; --amber:#b45309; --violet:#7c3aed;
+    --c-mobile:#fdf0ea; --c-api:#eef8f0; --c-web:#eef3fd; --c-google:#fff7e6; --c-ai:#f4effd;
+  }
+  *{box-sizing:border-box}
+  html{font-size:15px}
+  body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.55}
+  main{max-width:1040px;margin:0 auto;padding:48px 40px 80px}
+  code,pre{font-family:Consolas,"Cascadia Mono",Menlo,monospace;font-size:.86em}
+  code{background:var(--soft);padding:1px 5px;border-radius:4px}
+  pre{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;line-height:1.45;margin:0}
+  h1{font-size:2.6rem;line-height:1.15;margin:.2em 0 .4em}
+  h2{font-size:1.75rem;margin:.1em 0 .6em}
+  h3{font-size:1.1rem;margin:0 0 .5em}
+  p{margin:.4em 0 .8em}
+  .eyebrow{font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+  .brand b{font-size:1.25rem;letter-spacing:.01em}
+  .lead{font-size:1.08rem;color:#3a4250;max-width:820px}
+  .meta{display:grid;grid-template-columns:repeat(4,auto);gap:18px 40px;margin:26px 0 0;justify-content:start}
+  .meta div span{display:block;font-size:.78rem;font-weight:700;color:var(--muted)}
+  .meta div{font-size:.9rem}
+  section{margin-top:56px;padding-top:4px}
+  .sec-head{border-left:5px solid var(--accent);padding-left:16px;margin-bottom:20px}
+  .sec-head .eyebrow{display:block;margin-bottom:2px}
+  .sub{color:var(--muted);margin-top:-6px}
+  table{width:100%;border-collapse:collapse;font-size:.9rem}
+  th{text-align:left;font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line)}
+  td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  .tag{font-size:.75rem;font-weight:700}
+  .t-core{color:var(--green)} .t-phase{color:var(--blue)} .t-see{color:var(--amber)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .card{border:1px solid var(--line);border-radius:12px;padding:18px 20px;background:#fff;break-inside:avoid}
+  .card ul,.card ol{margin:.3em 0;padding-left:1.2em}
+  .card li{margin:.2em 0}
+  .card .kicker{font-size:.72rem;font-weight:700;margin-bottom:4px;display:block}
+  .note{border-left:4px solid var(--blue);background:#f5f8ff;border-radius:0 10px 10px 0;padding:14px 18px;margin:18px 0;font-size:.95rem}
+  .note.warn{border-color:var(--amber);background:#fffaf0}
+  .note.ok{border-color:var(--green);background:#f3fbf5}
+  .diagram{border:1px solid var(--line);border-radius:14px;padding:22px;background:#fff;break-inside:avoid;margin-bottom:18px}
+  .diagram svg{width:100%;height:auto;display:block}
+  .flow{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+  .flow .step{flex:1;border-radius:8px;border:1px solid #e9a58e;background:var(--c-mobile);padding:8px 6px;text-align:center;font-size:.72rem;color:var(--muted);min-width:0}
+  .flow .step b{display:block;color:var(--ink);font-size:.78rem;margin-bottom:2px}
+  .flow .arr{align-self:center;color:var(--accent);font-weight:700}
+  .algo{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:.8rem;color:#3a4250;margin-top:16px}
+  .layers{display:flex;flex-direction:column;gap:10px}
+  .layer{border-radius:10px;padding:12px 16px;border:2px solid}
+  .layer b{display:block;margin-bottom:2px}
+  .layer small{color:var(--muted);display:block}
+  .l1{border-color:var(--amber);background:#fff8eb}
+  .l2{border-color:var(--blue);background:#f2f6ff;border-style:dashed}
+  .l3{border-color:#9aa3b2;background:#f7f8fa}
+  .states{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+  .state{padding:12px 16px;border-radius:999px;font-weight:700;font-size:.78rem;background:#eef0f3}
+  .comp{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
+  .zone{border:1.5px dashed;border-radius:12px;padding:14px}
+  .zone h4{margin:0 0 10px;font-size:.85rem}
+  .zone .inner{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;margin-bottom:10px}
+  .zone .inner h5{margin:0 0 8px;font-size:.75rem}
+  .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .chips.two{grid-template-columns:repeat(2,1fr)}
+  .chip{font-size:.72rem;border-radius:7px;padding:7px 6px;text-align:center}
+  .chip small{display:block;color:var(--muted);font-size:.66rem}
+  .z-mobile{border-color:#e9a58e} .z-mobile .chip{background:var(--c-mobile)} .z-mobile .native .chip{background:#eef3fd}
+  .z-api{border-color:#7fc39a} .z-api .chip{background:var(--c-api)}
+  .z-web{border-color:#8fb0f0} .z-web .chip{background:var(--c-web)}
+  .db{border:1.5px solid var(--green);border-radius:10px;text-align:center;padding:10px;font-size:.78rem;background:#fff}
+  .phones{display:flex;gap:10px;align-items:center;justify-content:space-between}
+  .phone{flex:1;aspect-ratio:9/16;border:6px solid #1d2230;border-radius:16px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:12px 6px;text-align:center;font-size:.66rem;color:var(--muted);max-width:118px}
+  .phone b{color:var(--ink);font-size:.72rem}
+  .phone.dark{background:#2a2f3b;color:#cbd2dc}
+  .phone.dark b{color:#fff}
+  .pill{background:var(--accent);color:#fff;border-radius:999px;padding:3px 12px;font-size:.62rem}
+  .pill.g{background:var(--blue)}
+  .phone-arr{color:#8a93a3}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .kpi b{font-size:1.5rem;display:block}
+  .phase{border-top:4px solid}
+  .ph1{border-top-color:var(--accent)} .ph2{border-top-color:var(--blue)} .ph3{border-top-color:var(--green)} .ph4{border-top-color:var(--violet)}
+  .check li{list-style:none;margin-left:-1.2em}
+  .done{color:var(--green);font-weight:700}
+  .todo{color:var(--amber);font-weight:700}
+  .later{color:var(--muted);font-weight:700}
+  .changes td:first-child{white-space:nowrap;font-weight:600}
+  footer{margin-top:60px;text-align:center;color:var(--muted);font-size:.8rem}
+  .wire{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:.78rem}
+  .wire .top{display:flex;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--muted)}
+  .wire .bar{display:flex;gap:10px;align-items:center;padding:8px 12px}
+  .wire .search{border:1px solid var(--line);border-radius:6px;padding:4px 10px;flex:1;color:var(--muted)}
+  .wire table td,.wire table th{padding:7px 12px}
+  @media print{
+    html{font-size:13px}
+    main{padding:0 6mm;max-width:none}
+    section{break-before:auto}
+    .pb{break-before:page}
+    .card,.diagram,table,tr{break-inside:avoid}
+    a{color:inherit;text-decoration:none}
+  }
+  @page{size:A4;margin:14mm 12mm}
+</style>
+</head>
+<body>
+<main>
+
+<!-- ============ COVER ============ -->
+<div class="brand">
+  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+    <rect width="40" height="40" rx="10" fill="#14161c"/>
+    <g stroke="#e4572e" stroke-width="3.2" fill="none" stroke-linecap="round">
+      <path d="M9 16V9h7"/><path d="M24 9h7v7"/><path d="M31 24v7h-7"/><path d="M16 31H9v-7"/>
+    </g>
+    <rect x="15" y="15" width="10" height="10" rx="1.5" fill="#fff"/>
+  </svg>
+  <b>FourScan</b>
+</div>
+<div class="eyebrow">Solution architecture · v1.3 · Phase 4 built · backend live on Cloud Run</div>
+<h1>FourScan — Intelligent Document Scanner</h1>
+<p class="lead">An Adobe‑Scan‑class mobile scanner for Android &amp; iOS that detects documents and photographs with the back camera, lets users fine‑tune the four corners, produces searchable <b>PDF/A</b> files and <b>JPEG</b> photos, and stores everything in the user's own <b>Google Drive</b>. A read‑only companion web app lists and previews the Drive folder. An AI layer — Gemini Nano on the phone first, then free cloud models (Groq, Cerebras), then paid Gemini — adds auto‑naming, summaries, key fields, smart categories and “Ask this document” chat, with rules that depend on the user's country.</p>
+<div class="meta">
+  <div><span>Platforms</span>Android 8+ · iOS 16+ (later) · Web (read‑only)</div>
+  <div><span>Stack</span>Expo SDK 58 · React Native 0.88 · FastAPI · MongoDB Atlas</div>
+  <div><span>Storage</span>User's Google Drive (<code>drive.file</code> scope)</div>
+  <div><span>Cost model</span>Free‑tier first (see §12)</div>
+  <div><span>Backend hosting</span>Google Cloud Run · asia‑south1</div>
+  <div><span>App ID</span><code>com.biplab.fourscan</code></div>
+  <div><span>Build &amp; release</span>Expo EAS Build / EAS Submit</div>
+  <div><span>Google Cloud project</span>FourScan</div>
+  <div><span>Date</span>9 December 2026</div>
+</div>
+
+<!-- ============ CHANGE LOG ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Document history</span><h2>What changed in v1.1 – v1.3</h2></div>
+  <table class="changes">
+    <thead><tr><th>Area</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td><b>v1.3</b> AI (§3, §4, §11)</td><td>Gemini 3 Flash as the only model is replaced by a <b>free‑first chain</b>: <b>Gemini Nano on the phone</b> (ML Kit GenAI Prompt API, local module <code>fourscan-genai</code>, supported devices only) → <b>Groq</b> free tier → <b>Cerebras</b> free tier → <b>paid Gemini</b> (<code>gemini-3.5-flash-lite</code>) → on‑device keyword rules. The backend chain skips a provider that is rate‑limited (until its limit resets) or failing, and prefers one that can read the whole text.</td></tr>
+      <tr><td><b>v1.3</b> AI data policy (§11, §14)</td><td>Which providers may see a user's text now depends on the user's <b>country</b>: EEA/UK/CH only providers with a signed data processing agreement (Gemini by default); countries where Gemini is not offered (e.g. CN, RU, IR) get on‑device AI only and no stored text; unknown country gets the strictest rules. Details in <code>docs/ai-data-policy.md</code>.</td></tr>
+      <tr><td><b>v1.3</b> Chat &amp; data (§13)</td><td>“Ask this document” is <code>POST /documents/{id}/ask</code>. The full recognised text is kept on the server (<code>document_texts</code>) only while the user has AI on, and is deleted when AI is turned off, the document is deleted or the account is deleted. 18 shared categories. AI results cached for 7 days.</td></tr>
+      <tr><td><b>v1.3</b> Hosting &amp; scale (§12, §17, §19)</td><td>Backend <b>deployed to Google Cloud Run</b> (project <code>fourscan</code>, asia‑south1, 0–20 instances, secrets in Secret Manager) and tested in GitHub Actions. Atomic quotas, per‑user/IP rate limits, production‑settings guard, API docs hidden in production. A staging load test found the <b>free Atlas M0 cluster</b> to be the bottleneck (~50 requests/s); one API instance was far from full.</td></tr>
+      <tr><td><b>v1.3</b> Component diagram (§4)</td><td>Native layer redrawn to match v1.2's system scanner (VisionCamera / OpenCV / Skia removed) and the new on‑device AI module.</td></tr>
+      <tr><td><b>v1.3</b> Status (§18, §20)</td><td>Phase 3 complete. Phase 4 AI built and deployed; preview build points at Cloud Run.</td></tr>
+      <tr><td><b>v1.2</b> Scanner (§1, §5, §18)</td><td>Capture uses the <b>system document scanner</b> (Google ML Kit Document Scanner in full mode on Android, VisionKit on iOS) instead of a custom VisionCamera + OpenCV + Skia scanner. It already provides live edge detection, auto‑capture, corner adjustment, filters, clean‑up and multi‑page capture, with proven accuracy and no extra native code. FourScan adds the document‑vs‑photo classifier, photo processing, page editing and its own PDF writer on top.</td></tr>
+      <tr><td><b>v1.2</b> Status (§18, §20)</td><td>Phase 1 complete and verified on Android and the web. Brand approved. Android OAuth client created. Phase 2 complete and verified on Android. Phase 3 in progress.</td></tr>
+      <tr><td><b>v1.2</b> PDF/A engine (§3, §4, §6)</td><td>The PDF/A‑2b writer is <b>plain JavaScript</b> (no PdfBox‑Android or PDFKit), so Android and iOS share one implementation. Only OCR is native: a small local Expo module, <code>fourscan-ocr</code> (ML Kit Text Recognition v2 on Android, Apple Vision on iOS). The text layer uses an embedded <b>glyphless font</b> with a Unicode map, as OCRmyPDF does, instead of embedding Noto fonts. veraPDF runs in GitHub Actions on sample PDFs.</td></tr>
+      <tr><td><b>v1.1</b> Name</td><td>Product renamed from the placeholder <b>DocuLens</b> to <b>FourScan</b> everywhere: diagrams, Drive folders (<code>/FourScan/…</code>), marker file (<code>.fourscan</code>), Drive tag (<code>appProperties.fourscan</code>), photo file names, web app title.</td></tr>
+      <tr><td><b>v1.1</b> Identifiers</td><td>Android package and iOS bundle ID fixed as <code>com.biplab.fourscan</code>.</td></tr>
+      <tr><td><b>v1.1</b> Build &amp; release (§17)</td><td>Emergent build/publish replaced with <b>Expo EAS Build</b> (development and production profiles) and <b>EAS Submit</b> to the stores. Development happens locally on Windows.</td></tr>
+      <tr><td><b>v1.1</b> Secrets (§20)</td><td>"App secrets panel" replaced with local <code>.env</code> files (never committed) plus EAS environment variables for cloud builds.</td></tr>
+      <tr><td><b>v1.1</b> iOS timing (§18)</td><td>iOS stays in scope but is built after Android, through EAS cloud builds (needs an Apple Developer account; no Mac required).</td></tr>
+      <tr><td><b>v1.1</b> Status (§20)</td><td>Name, app ID, AI quotas and branding approach confirmed. Google Cloud project and Web OAuth client created.</td></tr>
+      <tr><td><b>v1.1</b> Diagram (§6)</td><td>The PDF/A page‑layer diagram, which was cut off in v1.0, is redrawn.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============ 1 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 1</span><h2>Confirmed understanding</h2></div>
+  <p class="sub">The 11 requirements, plus the choices made, mapped to how FourScan will satisfy each one.</p>
+  <table>
+    <thead><tr><th>#</th><th>Requirement</th><th>How it is delivered</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Back camera as the object pointer</td><td>The system document scanner (ML Kit Document Scanner on Android, VisionKit on iOS) opens a full‑screen back‑camera viewfinder with torch control.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>2</td><td>Auto‑detect documents &amp; printed photos</td><td>The system scanner detects the page edges live and <i>auto‑captures</i> when the page is steady. FourScan then classifies the capture as a document or a printed photo (§7).</td><td class="tag t-core">Core</td></tr>
+      <tr><td>3</td><td>Adjust edges</td><td>The system scanner's crop editor (draggable corners, magnifier), plus filters and mark clean‑up. FourScan's Review screen adds rotate, reorder, retake, delete and add pages.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>4</td><td>Scan button</td><td>One large Scan button; the scanner offers a manual shutter and auto‑capture, and collects several pages per batch.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>5</td><td>Output always PDF (searchable, PDF/A)</td><td>On‑device OCR (ML Kit Text Recognition v2 / Apple Vision) → native PDF engine writes an invisible text layer and <b>PDF/A‑2b</b> metadata (sRGB OutputIntent, XMP, embedded font).</td><td class="tag t-core">Core</td></tr>
+      <tr><td>6</td><td>Photographs saved as JPEG</td><td>On‑device classifier labels each capture <i>document</i> or <i>photo</i>; photos are perspective‑corrected and saved as <code>.jpeg</code> (quality 92, EXIF orientation normalised). User can override.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>7</td><td>Upload to user's Google Drive via API</td><td>Google Drive REST v3 resumable uploads from the device, into <code>/FourScan/Documents</code> and <code>/FourScan/Photos</code>; offline queue with retry.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>8</td><td>Drive configured at registration</td><td>Registration = "Continue with Google" + Drive consent (<code>drive.file</code>) + folder creation in one onboarding flow.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>9</td><td>Android &amp; iOS</td><td>Single Expo/React Native codebase; a small native module wraps ML Kit (Android) and Vision (iOS) for OCR; the PDF/A writer is shared JavaScript. Android ships first; iOS follows via EAS cloud builds.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>10</td><td>Companion web app (listing only)</td><td>Read‑only web app: Google sign‑in, list of Drive folder files, search, filters (type, category, date), inline preview, open in Drive.</td><td class="tag t-core">Core</td></tr>
+      <tr><td>11</td><td>Ingenious features</td><td>AI suite (auto‑naming, summaries, Q&amp;A chat, smart categories) + productivity features (§16).</td><td class="tag t-phase">Phased</td></tr>
+      <tr><td>+</td><td>App must be free</td><td>On‑device ML (free), Drive API (free quota, user's storage), Google Sign‑In (free), AI from Gemini Nano on the phone and free cloud tiers first, with paid Gemini only as the last cloud step, under strict per‑user quotas and a global daily cap.</td><td class="tag t-see">See §12</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn"><b>Important:</b> Native on‑device detection, OCR and PDF generation require an <b>EAS development or production build</b>. They will not run inside Expo Go or the web preview. The system document scanner does run in Expo Go, so the capture flow can be reviewed there.</div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 2</span><h2>Architecture principles</h2></div>
+  <div class="grid2">
+    <div class="card"><h3>📱 On‑device first</h3>Detection, cropping, OCR and PDF creation happen on the phone. Faster, works offline, private, and costs nothing per scan.</div>
+    <div class="card"><h3>🔐 User owns the data</h3>Files live only in the user's Drive. The FourScan backend never stores files — just lightweight metadata and AI results, plus the recognised text of each scan for chat, and that only while the user has AI turned on.</div>
+    <div class="card"><h3>🧩 Minimal backend</h3>FastAPI is used only for profile, settings, metadata index and as a secure AI proxy (keeps AI keys off devices).</div>
+    <div class="card"><h3>📶 Offline‑tolerant</h3>Every scan is persisted locally first; a durable queue uploads when connectivity returns.</div>
+    <div class="card"><h3>🛡 Least privilege</h3><code>drive.file</code> scope only — the app can see only files it created, so no Google security audit (CASA) is required.</div>
+    <div class="card"><h3>💸 Free‑tier economics</h3>Every component chosen to have a zero or free‑tier cost; AI runs on the phone or on free tiers first, is metered and optional.</div>
+  </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 3</span><h2>System context (C4 – Level 1)</h2></div>
+  <div class="diagram">
+    <svg viewBox="0 0 900 400" font-family="Segoe UI, Arial, sans-serif">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#5b6472"/></marker>
+        <marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#b45309"/></marker>
+        <marker id="ahV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#7c3aed"/></marker>
+        <marker id="ahG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#15803d"/></marker>
+      </defs>
+      <!-- user -->
+      <circle cx="60" cy="150" r="22" fill="#e4572e"/><rect x="34" y="176" width="52" height="34" rx="14" fill="#e4572e"/>
+      <text x="60" y="230" font-size="12" font-weight="700" text-anchor="middle" fill="#14161c">End user</text>
+      <!-- mobile -->
+      <rect x="170" y="40" width="210" height="120" rx="10" fill="#fdf0ea" stroke="#e4572e" stroke-width="1.5"/>
+      <text x="275" y="64" font-size="13" font-weight="700" text-anchor="middle">FourScan Mobile</text>
+      <text x="275" y="82" font-size="10.5" text-anchor="middle" fill="#5b6472">Android + iOS (EAS build)</text>
+      <text x="275" y="104" font-size="11" text-anchor="middle">Camera · Detection · Crop</text>
+      <text x="275" y="120" font-size="11" text-anchor="middle">OCR · PDF/A · JPEG</text>
+      <text x="275" y="136" font-size="11" text-anchor="middle">Upload queue · Gemini Nano</text>
+      <!-- web -->
+      <rect x="170" y="260" width="210" height="100" rx="10" fill="#eef3fd" stroke="#2563eb" stroke-width="1.5"/>
+      <text x="275" y="286" font-size="13" font-weight="700" text-anchor="middle">FourScan Web</text>
+      <text x="275" y="304" font-size="10.5" text-anchor="middle" fill="#5b6472">Read‑only companion</text>
+      <text x="275" y="326" font-size="11" text-anchor="middle">List · Search · Filter · Preview</text>
+      <!-- api -->
+      <rect x="430" y="150" width="190" height="120" rx="10" fill="#eef8f0" stroke="#15803d" stroke-width="1.5"/>
+      <text x="525" y="174" font-size="13" font-weight="700" text-anchor="middle">FourScan API</text>
+      <text x="525" y="192" font-size="10.5" text-anchor="middle" fill="#5b6472">Cloud Run · FastAPI · Atlas</text>
+      <text x="525" y="214" font-size="11" text-anchor="middle">Profile · Settings</text>
+      <text x="525" y="230" font-size="11" text-anchor="middle">Metadata index</text>
+      <text x="525" y="246" font-size="11" text-anchor="middle">AI chain · quotas · policy</text>
+      <!-- google identity -->
+      <rect x="720" y="30" width="150" height="66" rx="10" fill="#fff7e6" stroke="#b45309" stroke-width="1.5"/>
+      <text x="795" y="58" font-size="12" font-weight="700" text-anchor="middle">Google Identity</text>
+      <text x="795" y="76" font-size="10.5" text-anchor="middle" fill="#5b6472">OAuth 2.0 / OIDC</text>
+      <!-- drive -->
+      <rect x="720" y="160" width="150" height="66" rx="10" fill="#fff7e6" stroke="#b45309" stroke-width="1.5"/>
+      <text x="795" y="188" font-size="12" font-weight="700" text-anchor="middle">Google Drive</text>
+      <text x="795" y="206" font-size="10.5" text-anchor="middle" fill="#5b6472">REST API v3</text>
+      <!-- gemini -->
+      <rect x="720" y="300" width="150" height="66" rx="10" fill="#f4effd" stroke="#7c3aed" stroke-width="1.5"/>
+      <text x="795" y="328" font-size="12" font-weight="700" text-anchor="middle">Cloud AI providers</text>
+      <text x="795" y="346" font-size="10.5" text-anchor="middle" fill="#5b6472">Groq · Cerebras · Gemini</text>
+      <!-- arrows -->
+      <line x1="92" y1="170" x2="166" y2="120" stroke="#5b6472" stroke-width="1.3" marker-end="url(#ah)"/>
+      <line x1="80" y1="215" x2="166" y2="290" stroke="#5b6472" stroke-width="1.3" marker-end="url(#ah)"/>
+      <line x1="380" y1="62" x2="716" y2="62" stroke="#b45309" stroke-width="1.3" marker-end="url(#ahA)"/>
+      <text x="545" y="54" font-size="10.5" text-anchor="middle" fill="#b45309">Sign‑in + drive.file consent</text>
+      <line x1="380" y1="100" x2="716" y2="182" stroke="#b45309" stroke-width="1.3" marker-end="url(#ahA)"/>
+      <text x="610" y="128" font-size="10.5" text-anchor="middle" fill="#b45309">Resumable upload</text>
+      <line x1="380" y1="150" x2="426" y2="180" stroke="#15803d" stroke-width="1.3" marker-end="url(#ahG)"/>
+      <line x1="380" y1="290" x2="426" y2="250" stroke="#15803d" stroke-width="1.3" marker-end="url(#ahG)"/>
+      <line x1="380" y1="335" x2="716" y2="215" stroke="#b45309" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#ahA)"/>
+      <text x="560" y="300" font-size="10.5" text-anchor="middle" fill="#b45309">List / preview (read‑only)</text>
+      <line x1="620" y1="250" x2="716" y2="318" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#ahV)"/>
+      <text x="680" y="268" font-size="10.5" text-anchor="middle" fill="#7c3aed">OCR text only</text>
+    </svg>
+  </div>
+  <div class="note">The mobile app talks to Google Drive <b>directly</b> with the user's own OAuth token — files never pass through FourScan servers. The API only receives OCR text (for AI) and metadata. On supported phones, Gemini Nano answers on the device and no text leaves the phone for naming.</div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 4</span><h2>Component architecture (C4 – Level 2)</h2></div>
+  <div class="diagram">
+    <div class="comp">
+      <div class="zone z-mobile">
+        <h4 style="color:#c2410c">Mobile app (React Native / Expo SDK 58)</h4>
+        <div class="inner">
+          <h5>JavaScript / TypeScript layer</h5>
+          <div class="chips">
+            <div class="chip">Expo Router screens</div><div class="chip">Scan session store</div><div class="chip">Review &amp; page editor</div>
+            <div class="chip">Auth service</div><div class="chip">Drive client (REST)</div><div class="chip">Upload queue worker</div>
+            <div class="chip">Local library (SQLite)</div><div class="chip">AI client (on‑device → API)</div><div class="chip">Settings / storage util</div>
+          </div>
+        </div>
+        <div class="inner native">
+          <h5>Native layer (Expo Modules / JSI)</h5>
+          <div class="chips two">
+            <div class="chip"><b>System document scanner</b><small>ML Kit Document Scanner · VisionKit</small></div>
+            <div class="chip"><b>On‑device AI (<code>fourscan-genai</code>)</b><small>Gemini Nano via ML Kit GenAI Prompt API</small></div>
+            <div class="chip"><b>OCR module</b><small>ML Kit v2 (Android) · Vision (iOS)</small></div>
+            <div class="chip"><b>Image classifier</b><small>ML Kit labeling · VNClassifyImage</small></div>
+          </div>
+          <div class="chip" style="margin-top:7px;border:1.5px solid #2563eb"><b>PDF/A‑2b writer (shared JavaScript)</b><small>JPEG pages + invisible OCR text layer (glyphless font) + XMP + sRGB OutputIntent</small></div>
+          <div class="chips two" style="margin-top:7px">
+            <div class="chip">Google Sign‑In SDK</div><div class="chip">expo-file-system · background-task</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="zone z-api" style="margin-bottom:16px">
+          <h4 style="color:#15803d">Backend (FastAPI · /api · Cloud Run)</h4>
+          <div class="chips two">
+            <div class="chip">Auth (Google ID token)</div><div class="chip">Users &amp; settings</div>
+            <div class="chip">Document index</div><div class="chip">AI provider chain</div>
+            <div class="chip">Quotas &amp; rate limits</div><div class="chip">Country AI policy</div>
+          </div>
+          <div class="db" style="margin-top:10px"><b>MongoDB Atlas</b><br><span style="color:#5b6472">users · documents · document_texts · ai_usage · ai_cache</span></div>
+        </div>
+        <div class="zone z-web">
+          <h4 style="color:#2563eb">Companion web (Expo Router web build)</h4>
+          <div class="chips two">
+            <div class="chip">Google Identity Services</div><div class="chip">Drive list client</div>
+            <div class="chip">Search &amp; filters</div><div class="chip">Preview (PDF.js / img)</div>
+          </div>
+          <div class="db" style="margin-top:10px;border-color:#2563eb"><b>Shared TS packages</b><br><span style="color:#5b6472">Drive client · types · theme · i18n (reused from mobile)</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:26px">Technology choices</h3>
+  <table>
+    <thead><tr><th>Concern</th><th>Choice</th><th>Why</th><th>Licence / cost</th></tr></thead>
+    <tbody>
+      <tr><td>App framework</td><td>Expo SDK 58, React Native 0.88, Expo Router</td><td>One codebase for Android, iOS and web; config plugins for native modules</td><td>MIT · free</td></tr>
+      <tr><td>Build &amp; release</td><td>Expo EAS Build + EAS Submit</td><td>Cloud builds for Android and iOS from Windows; development, preview and production profiles</td><td>Free tier (monthly build quota)</td></tr>
+      <tr><td>Capture, detection &amp; crop</td><td>System document scanner (ML Kit Document Scanner · VisionKit) via expo-camera</td><td>Live edges, auto‑capture, corner editor, filters, multi‑page — no custom camera code (v1.2)</td><td>Free</td></tr>
+      <tr><td>OCR</td><td>Google ML Kit Text Recognition v2 (Android) · Apple Vision VNRecognizeTextRequest (iOS)</td><td>On‑device, offline, 100+ scripts, word‑level bounding boxes</td><td>Free, no quota</td></tr>
+      <tr><td>Classifier</td><td>ML Kit Image Labeling · Apple VNClassifyImageRequest + heuristics</td><td>Document vs. photograph decision</td><td>Free</td></tr>
+      <tr><td>PDF/A engine</td><td>FourScan PDF writer (TypeScript, on device) + local Expo module <code>fourscan-ocr</code></td><td>Searchable PDF with text layer + PDF/A‑2b compliance on device</td><td>Own code · free</td></tr>
+      <tr><td>Auth</td><td>@react-native-google-signin/google-signin</td><td>Native Google account picker + incremental Drive scope</td><td>MIT · free</td></tr>
+      <tr><td>Local DB</td><td>expo-sqlite (library + queue) · <code>@/src/utils/storage</code> (settings)</td><td>Durable offline library and upload queue</td><td>Free</td></tr>
+      <tr><td>Backend</td><td>FastAPI + PyMongo async + MongoDB Atlas, container on Google Cloud Run (Secret Manager for keys)</td><td>Lightweight API and AI proxy; scales 0–20 instances by load</td><td>Cloud Run free tier; Atlas M0 free (Flex when traffic grows)</td></tr>
+      <tr><td>On‑device AI</td><td>Gemini Nano through ML Kit GenAI Prompt API (local module <code>fourscan-genai</code>, Android 8+ minSdk 26)</td><td>Free, offline, private naming and summaries on supported phones (Pixel 9+, Galaxy S25+ …)</td><td>Free</td></tr>
+      <tr><td>Cloud AI</td><td>Groq and Cerebras free tiers (<code>gpt-oss-120b</code>, OpenAI‑compatible API) → paid Gemini (<code>gemini-3.5-flash-lite</code>, google-genai SDK)</td><td>Free capacity first; paid Gemini as dependable fallback and for regions needing a DPA</td><td>Free tiers + metered Gemini (see §12)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============ 5 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 5</span><h2>Scan pipeline (end‑to‑end)</h2></div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="step"><b>1 Preview</b>back camera 30 fps</div><span class="arr">›</span>
+      <div class="step"><b>2 Detect</b>quad on 480p frame</div><span class="arr">›</span>
+      <div class="step"><b>3 Capture</b>auto / button 12 MP still</div><span class="arr">›</span>
+      <div class="step"><b>4 Adjust</b>drag corners loupe · snap</div><span class="arr">›</span>
+      <div class="step"><b>5 Correct</b>warp · deskew enhance</div><span class="arr">›</span>
+      <div class="step"><b>6 Classify</b>document or photo?</div><span class="arr">›</span>
+      <div style="flex:1.1;display:flex;flex-direction:column;gap:6px">
+        <div class="step" style="background:#eef3fd;border-color:#2563eb"><b>7a OCR</b>→ PDF/A‑2b</div>
+        <div class="step" style="background:#eef8f0;border-color:#15803d"><b>7b JPEG</b>q=92, EXIF</div>
+      </div><span class="arr">›</span>
+      <div class="step" style="background:#fff7e6;border-color:#b45309"><b>8 Save</b>local → queue → Drive</div>
+    </div>
+    <div class="algo"><b>Detection algorithm (per analysed frame, &lt; 25 ms on mid‑range devices)</b><br>
+      Downscale to 480p → grayscale → Gaussian blur 5×5 → Canny (adaptive thresholds from median) → dilate → findContours → approxPolyDP (2% perimeter) → keep convex 4‑point polygons with area &gt; 20% of frame → score by area × rectangularity × edge contrast → Kalman‑smooth corners across frames → auto‑capture when IoU between last 12 frames &gt; 0.92 and blur (Laplacian variance) above threshold. Fallback: ML Kit Document Scanner API if no quad is found.<br><b>v1.2:</b> not built. The system scanner (ML Kit / VisionKit) is the capture engine, and this custom algorithm is kept here only as a future option, for example for multi‑photo splitting.</div>
+  </div>
+  <div class="grid3">
+    <div class="card"><h3>Capture modes</h3><ul><li>Document (multi‑page batch)</li><li>Photo (single / grid of prints)</li><li>ID card (front + back on one A4 page)</li><li>Book (auto‑split two pages)</li><li>Whiteboard (glare &amp; shadow removal)</li></ul></div>
+    <div class="card"><h3>Enhancement filters</h3><ul><li>Auto colour (default)</li><li>Greyscale · B&amp;W (adaptive threshold)</li><li>Shadow removal (morphological background division)</li><li>Original (no filter)</li><li>Rotate · reorder · retake per page</li></ul></div>
+    <div class="card"><h3>Quality guards</h3><ul><li>Blur &amp; low‑light warnings with haptic cue</li><li>Torch suggestion in dark scenes</li><li>"Hold steady" ring animation</li><li>Max 300 DPI equivalent output; A4/Letter auto fit</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 6</span><h2>Searchable PDF/A engine</h2></div>
+  <p class="sub">Every document scan — single or multi‑page — becomes one searchable PDF that conforms to <b>PDF/A‑2b</b> (ISO 19005‑2, archival). Built fully on device so it is free and works offline.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>Anatomy of one FourScan PDF page</h3>
+      <div class="layers">
+        <div class="layer l1"><b>① PDF/A metadata (document level)</b><small>XMP packet: <code>pdfaid:part=2</code>, <code>conformance=B</code> · sRGB OutputIntent · no encryption · Title / Author / Keywords / Category</small></div>
+        <div class="layer l2"><b>② Invisible OCR text layer (on top)</b><small>Text render mode 3 (invisible but selectable &amp; searchable) · embedded glyphless font + ToUnicode map</small></div>
+        <div class="layer l3"><b>③ Page image (bottom)</b><small>Corrected scan, JPEG q 80 at 200–300 DPI, drawn full page (no JBIG2)</small></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Generation steps</h3>
+      <ol>
+        <li>Corrected page image is JPEG‑compressed (q 80, 200–300 DPI) and drawn full‑page.</li>
+        <li>OCR returns blocks → lines → words with bounding boxes and confidence.</li>
+        <li>For each word, text is placed at its box with horizontal scaling to match width, render mode 3.</li>
+        <li>A tiny embedded "glyphless" TrueType font (every glyph empty, same width) plus a ToUnicode map satisfies PDF/A font rules for any script, Bengali and Devanagari included, without shipping large fonts.</li>
+        <li>Document catalog gets an sRGB OutputIntent, XMP packet with <code>pdfaid</code> identifiers, document ID and creation dates.</li>
+        <li>Output validated in CI with <b>veraPDF</b> against a sample corpus.</li>
+      </ol>
+      <p><b style="color:#2563eb">One implementation</b> for Android and iOS, in TypeScript: page JPEGs are embedded without re‑compression; OCR comes from ML Kit (Android) or Apple Vision (iOS). On‑device OCR currently recognises Latin script; other scripts are a later option (ML Kit script packs, or server re‑OCR).</p>
+      <p><b style="color:#b45309">Option</b> Server‑side OCRmyPDF (open‑source, free) can be enabled as a "re‑OCR in high accuracy" fallback for scripts poorly covered on device.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 7</span><h2>Document vs. photograph detection</h2></div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Decision model (on device, &lt; 60 ms)</h3>
+      <table>
+        <thead><tr><th>Signal</th><th>Document</th><th>Photograph</th></tr></thead>
+        <tbody>
+          <tr><td>OCR text coverage</td><td>&gt; 8% of area</td><td>&lt; 2%</td></tr>
+          <tr><td>Colour entropy / saturation</td><td>Low, mostly white bg</td><td>High, full‑tone</td></tr>
+          <tr><td>Image labels</td><td>"Paper", "Text", "Receipt"</td><td>"Person", "Sky", "Food"…</td></tr>
+          <tr><td>Aspect ratio</td><td>A4 / Letter / card</td><td>4×6, 5×7, square</td></tr>
+          <tr><td>Surface gloss (specular blobs)</td><td>Matte</td><td>Glossy</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:10px">A weighted score (calibrated on a test set) decides; low‑confidence results show a one‑tap chip "Save as Photo / Save as PDF".</p>
+      <p><b>Phase 2 build:</b> colour statistics of a 64×64 thumbnail (paper‑white share, mid‑tones, saturation), decided per page and then for the batch: JPEG photos only when every page looks like a photo. OCR text coverage is added in Phase 3.</p>
+    </div>
+    <div class="card">
+      <h3>Photo‑specific processing</h3>
+      <ul>
+        <li>Multi‑print detection: several photos on a table are split into individual JPEGs</li>
+        <li>Glare reduction and auto white balance</li>
+        <li>Optional "restore" (contrast + fade correction)</li>
+        <li>Saved as <code>FourScan_Photo_YYYYMMDD_HHMMSS.jpeg</code> in <code>/FourScan/Photos</code></li>
+        <li>EXIF: orientation normalised, GPS stripped by default (privacy)</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 8</span><h2>Registration &amp; Google Drive configuration</h2></div>
+  <div class="diagram">
+    <svg viewBox="0 0 900 380" font-family="Segoe UI, Arial, sans-serif">
+      <defs><marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#14161c"/></marker></defs>
+      <g font-size="12" font-weight="700" text-anchor="middle">
+        <rect x="60" y="10" width="140" height="30" rx="6" fill="#fdf0ea"/><text x="130" y="30">Mobile app</text>
+        <rect x="290" y="10" width="140" height="30" rx="6" fill="#fff7e6"/><text x="360" y="30">Google OAuth</text>
+        <rect x="510" y="10" width="140" height="30" rx="6" fill="#fff7e6"/><text x="580" y="30">Google Drive</text>
+        <rect x="710" y="10" width="150" height="30" rx="6" fill="#eef8f0"/><text x="785" y="30">FourScan API</text>
+      </g>
+      <g stroke="#c4c9d2" stroke-dasharray="3 4"><line x1="130" y1="40" x2="130" y2="370"/><line x1="360" y1="40" x2="360" y2="370"/><line x1="580" y1="40" x2="580" y2="370"/><line x1="785" y1="40" x2="785" y2="370"/></g>
+      <g font-size="11" fill="#14161c" stroke-width="1.2">
+        <line x1="130" y1="75" x2="356" y2="75" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="68">① "Continue with Google" — scopes: openid email profile drive.file</text>
+        <line x1="360" y1="110" x2="134" y2="110" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="103">② ID token + access token</text>
+        <line x1="130" y1="150" x2="781" y2="150" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="143">③ POST /api/auth/google {id_token} → verify signature, aud (Web client ID), exp</text>
+        <line x1="785" y1="190" x2="134" y2="190" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="183">④ session JWT + user profile (created on first login)</text>
+        <line x1="130" y1="230" x2="576" y2="230" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="223">⑤ Search appProperties.fourscan='root' → else create "FourScan" + Documents/Photos</text>
+        <line x1="580" y1="265" x2="134" y2="265" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="258">⑥ folder IDs</text>
+        <line x1="130" y1="305" x2="576" y2="305" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="298">⑦ Write marker "/FourScan/.fourscan" → verify write permission &amp; quota</text>
+        <line x1="130" y1="350" x2="781" y2="350" stroke="#14161c" marker-end="url(#sq)"/><text x="138" y="343">⑧ PUT /api/me/drive {root_id, docs_id, photos_id, quota} → onboarding complete</text>
+      </g>
+    </svg>
+  </div>
+  <div class="grid3">
+    <div class="card"><h3>Why <code>drive.file</code>?</h3>Non‑sensitive scope: the app sees only files/folders it created or the user opens with it. No Google CASA security assessment, faster store approval, maximum user trust.</div>
+    <div class="card"><h3>Folder layout</h3>
+<pre>My Drive/
+└─ FourScan/
+   ├─ Documents/   *.pdf  (PDF/A‑2b)
+   ├─ Photos/      *.jpeg
+   └─ .fourscan    (marker)</pre></div>
+    <div class="card"><h3>Token handling</h3>Access tokens (1 h) refreshed silently by the Google Sign‑In SDK. No refresh tokens stored on the server. Sign‑out revokes the grant and clears local caches.</div>
+  </div>
+  <div class="note">Users can change the target folder name, toggle sub‑folders by category (e.g. <code>Documents/Receipts</code>), and reconnect a different Google account from Settings.</div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 9</span><h2>Offline‑first upload queue</h2></div>
+  <div class="diagram">
+    <div class="states">
+      <span class="state">PENDING</span><span class="arr" style="color:#2563eb">→</span>
+      <span class="state" style="background:#eef3fd">UPLOADING</span><span class="arr" style="color:#2563eb">→</span>
+      <span class="state" style="background:#eef8f0">UPLOADED</span><span class="arr" style="color:#2563eb">→</span>
+      <span class="state" style="background:#f4effd">INDEXED</span>
+      <span style="color:#5b6472;font-size:.8rem">UPLOADING ⇄</span>
+      <span class="state" style="background:#fdf0ea">FAILED (retry)</span>
+    </div>
+    <p style="font-size:.8rem;color:#5b6472;margin:12px 0 0;text-align:center">network / 5xx / 429 → exponential backoff (30 s doubling to a 30‑min cap, no give‑up: a scan is never dropped) · resume via upload session URI (Drive resumable protocol, 8 MiB chunks)</p>
+  </div>
+  <ul>
+    <li>Files written to app sandbox first (<code>expo-file-system</code>) — a scan is never lost.</li>
+    <li>Queue persisted in SQLite; drained in foreground and via <code>expo-background-task</code> (OS‑scheduled).</li>
+    <li>Settings: "Upload on Wi‑Fi only" (Library offers a one‑off "Upload now" on mobile data). Local copies are deleted once the file is in Drive and indexed; "Keep local copy for N days" is a later option.</li>
+    <li>Duplicate protection: SHA‑256 of file stored in Drive <code>appProperties</code>.</li>
+    <li>After upload, metadata (name, Drive ID, category, page count, summary) is indexed in the API for fast search.</li>
+  </ul>
+</section>
+
+<!-- ============ 10 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 10</span><h2>Companion web app (read‑only)</h2></div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Scope (strictly listing)</h3>
+      <ul>
+        <li>Sign in with Google (Google Identity Services, same "FourScan" Cloud project → sees files created by the mobile app under <code>drive.file</code>)</li>
+        <li>Table / grid view of files in <code>/FourScan</code></li>
+        <li>Search by name and OCR full‑text (Drive <code>fullText contains</code>)</li>
+        <li>Filters: type (PDF/JPEG), category, date range, size</li>
+        <li>Inline preview (PDF.js / image viewer), "Open in Drive", download</li>
+        <li>No editing, deleting or uploading</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Wireframe</h3>
+      <div class="wire">
+        <div class="top"><b style="color:#14161c">FourScan Web</b><span>user@gmail.com ▾</span></div>
+        <div class="bar"><span class="search">🔍 Search documents…</span><b style="color:#2563eb">PDF</b><b style="color:#15803d">JPEG</b><b style="color:#e4572e">Receipts</b></div>
+        <table>
+          <thead><tr><th>Name</th><th>Category</th><th>Date</th></tr></thead>
+          <tbody>
+            <tr><td>📄 Electricity bill – Nov 2026.pdf</td><td>Invoice</td><td>02 Dec</td></tr>
+            <tr><td>📄 Rental agreement.pdf</td><td>Contract</td><td>28 Nov</td></tr>
+            <tr><td>🖼 Grandma 1974.jpeg</td><td>Photo</td><td>21 Nov</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:12px">Built from the same Expo Router codebase (web target) — reuses Drive client, types and theme. Static export, deployable on any free static host.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 11 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 11</span><h2>AI suite — on‑device first, free‑first cloud chain</h2></div>
+  <p class="sub">AI runs on <b>OCR text</b> (not images) to minimise tokens and cost. The phone tries <b>Gemini Nano</b> first; otherwise the app calls the backend, which holds all cloud AI keys (none ship inside the app) and tries the providers in order.</p>
+  <div class="grid2">
+    <div class="card"><h3>🏷 Auto‑naming</h3>"Scan 0042.pdf" → "Airtel postpaid bill March 2026.pdf". Runs on the Review screen while the user checks pages; cached for 7 days.</div>
+    <div class="card"><h3>📝 Summaries</h3>Short summary + key fields (dates, amounts, parties), shown on the document page and stored in PDF keywords and the index.</div>
+    <div class="card"><h3>💬 Ask this document</h3>"How much GST did I pay?" — answers from the stored text with page references, in the language of the question; multi‑document chat later.</div>
+    <div class="card"><h3>🗂 Smart categories</h3>18 shared by app and backend: receipt, invoice, bill, bank, tax, identity, medical, insurance, legal, property, vehicle, education, work, travel, warranty, letter, notes, other.</div>
+  </div>
+  <div class="diagram" style="margin-top:18px">
+    <div class="flow">
+      <div class="step"><b>On‑device OCR</b>text per page</div><span class="arr" style="color:#7c3aed">›</span>
+      <div class="step" style="background:#f4effd;border-color:#7c3aed"><b>Gemini Nano</b>on the phone, if supported</div><span class="arr" style="color:#7c3aed">›</span>
+      <div class="step" style="background:#eef8f0;border-color:#15803d"><b>/api/ai/analyze</b>policy · quota · cache</div><span class="arr" style="color:#7c3aed">›</span>
+      <div class="step" style="background:#f4effd;border-color:#7c3aed"><b>Groq → Cerebras → Gemini</b>JSON output</div><span class="arr" style="color:#7c3aed">›</span>
+      <div class="step" style="background:#fff7e6;border-color:#b45309"><b>Save to Drive</b>+ index</div>
+    </div>
+    <p style="font-size:.8rem;color:#5b6472;text-align:center;margin:12px 0 0">One call returns {title, category, summary[], key_fields{}, language, provider}. If every step fails or AI is off, on‑device keyword rules name and categorise the scan.</p>
+  </div>
+<pre>{
+  "title": "Airtel postpaid bill March 2026",
+  "category": "bill",
+  "summary": ["Postpaid bill for March 2026", "Amount due Rs 1,249.00", "Pay by 20 Mar 2026"],
+  "key_fields": {"Account": "1-2345678", "Amount due": "Rs 1,249.00", "Pay by": "20 Mar 2026"},
+  "language": "en",
+  "provider": "groq"
+}</pre>
+  <h3 style="margin-top:22px">Provider chain (backend)</h3>
+  <table>
+    <thead><tr><th>Order</th><th>Provider</th><th>Text it reads</th><th>Limits</th><th>When it is skipped</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>Gemini Nano (phone)</td><td>≈ 9,000 characters (4K‑token window)</td><td>None; free</td><td>Unsupported phone, model not downloaded</td></tr>
+      <tr><td>1</td><td>Groq free tier, <code>gpt-oss-120b</code></td><td>12,000 characters</td><td>≈ 1,000 requests and 200K tokens a day, 8K tokens a minute</td><td>Rate‑limited (rests until reset), failing (rests 20 s), text too long, not allowed in the user's country</td></tr>
+      <tr><td>2</td><td>Cerebras free tier, <code>gpt-oss-120b</code></td><td>24,000 characters</td><td>≈ 1M tokens a day</td><td>Same rules</td></tr>
+      <tr><td>3</td><td>Gemini, <code>gemini-3.5-flash-lite</code> (paid)</td><td>24,000 analyse · 60,000 chat</td><td>Paid tier: no training on data</td><td>Same rules</td></tr>
+    </tbody>
+  </table>
+  <p style="font-size:.85rem;color:#5b6472">Measured on 9 Dec 2026 with a sample bill: Groq 1.5 s analyse / 0.7 s chat, Cerebras 1.3 s / 0.6 s, Gemini 3.1 s / 0.9 s. Free‑tier limits are shared by all users and change over time.</p>
+  <h3 style="margin-top:22px">AI rules by country</h3>
+  <table>
+    <thead><tr><th>User's country</th><th>Cloud AI allowed</th><th>Scan text stored on server</th></tr></thead>
+    <tbody>
+      <tr><td>Most countries (e.g. IN, US, BR, ID)</td><td>Whole chain</td><td>Yes, while AI is on</td></tr>
+      <tr><td>EEA, UK, Switzerland (GDPR region)</td><td>Only providers with a signed DPA — Gemini by default; Groq/Cerebras once <code>*_DPA_SIGNED</code></td><td>Yes, while AI is on</td></tr>
+      <tr><td>Where Gemini is not offered (CN, HK, RU, BY, IR, KP, CU …)</td><td>None — on‑device only</td><td>No</td></tr>
+      <tr><td>Unknown</td><td>Strictest rules (as GDPR region)</td><td>Yes, while AI is on</td></tr>
+    </tbody>
+  </table>
+  <p style="font-size:.85rem;color:#5b6472">Country comes from a trusted proxy header if configured (e.g. Cloudflare <code>CF-IPCountry</code>), otherwise from the phone's region setting (<code>X-FourScan-Country</code>). Settings shows each user which rules apply.</p>
+  <div class="note ok"><b>Privacy toggle:</b> AI is opt‑in per user ("Use AI to name and organise my scans"). With AI off, the app falls back to on‑device rule‑based naming (date + first heading line) and keyword categories — 100% free and offline — and the server deletes any stored scan text. Turning AI off asks for confirmation first.</div>
+</section>
+
+<!-- ============ 12 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 12</span><h2>Free‑tier cost model</h2></div>
+  <p class="sub">The app must be free. Below is what is genuinely free, and the only items that carry any cost.</p>
+  <table>
+    <thead><tr><th>Component</th><th>Cost to you</th><th>Cost to the user</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Camera, detection, crop, filters</td><td>Free</td><td>Free</td><td>All on‑device open‑source</td></tr>
+      <tr><td>OCR (ML Kit / Apple Vision)</td><td>Free</td><td>Free</td><td>No quotas, offline</td></tr>
+      <tr><td>PDF/A generation</td><td>Free</td><td>Free</td><td>On‑device</td></tr>
+      <tr><td>Google Sign‑In &amp; Drive API</td><td>Free</td><td>Uses their Drive storage (15 GB free)</td><td>Drive API has generous free per‑user quotas</td></tr>
+      <tr><td>Backend (Cloud Run)</td><td>Free tier at low traffic (scales to zero; min‑instances 1 ≈ US$ 10–15/month)</td><td>Free</td><td>0–20 instances, 1 vCPU / 512 MiB each</td></tr>
+      <tr><td>MongoDB Atlas</td><td>M0 free now; Flex ≈ US$ 8–30/month or M10 ≈ US$ 57/month when traffic grows</td><td>Free</td><td>M0 limits throughput to ~50 API requests/s (load test, §17)</td></tr>
+      <tr><td>EAS Build / Submit</td><td>Free tier (limited cloud builds per month)</td><td>—</td><td>Local Android builds also possible</td></tr>
+      <tr><td>Gemini Nano (on device)</td><td>Free</td><td>Free</td><td>Supported phones only</td></tr>
+      <tr><td>Groq · Cerebras free tiers</td><td>Free</td><td>Free</td><td>Shared daily limits; no card needed</td></tr>
+      <tr><td>Gemini (paid fallback)</td><td>Pay‑per‑token (≈ fractions of a cent per document)</td><td>Free within fair‑use quota</td><td><b>Quota: 30 AI analyses + 50 chat messages / user / month</b>, global cap 5,000 AI calls/day; all configurable on the server</td></tr>
+      <tr><td>Store accounts</td><td>Google Play $25 one‑time · Apple $99/yr (when iOS ships)</td><td>Free download</td><td>Required by the stores</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">Paid Gemini and a larger database are the only usage‑based costs. AI is isolated behind per‑user quotas and a global daily cap, and free providers are used first; when every provider is unavailable, AI gracefully switches off and the scanner keeps working 100% free. A future optional "Pro" tier (unlimited AI) could fund it.</div>
+</section>
+
+<!-- ============ 13 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 13</span><h2>Data model &amp; API contract</h2></div>
+  <div class="grid2">
+    <div>
+      <h3>MongoDB collections</h3>
+<pre>users {
+  _id, google_sub (unique), email, name, avatar,
+  drive: { root_id, docs_id, photos_id, connected_at },
+  settings: { wifi_only, ai_enabled, default_filter,
+              category_subfolders, keep_local_days },
+  created_at, last_seen_at
+}
+documents {              // index only – no file bytes
+  _id, user_id, drive_file_id (unique per user), kind: pdf|jpeg,
+  title, category, pages, size, sha256,
+  summary[], key_fields{}, has_text,
+  ocr_excerpt (≤ 2 KB, only with AI on),
+  created_at, uploaded_at
+}
+document_texts {         // only while AI is on
+  user_id, doc_id (unique), pages[] }
+ai_usage { user_id, month, analyses, chats }
+                         // month "*" row: global daily cap
+ai_cache { user_id, key, result, created_at }
+                         // TTL index: 7 days</pre>
+      <p style="font-size:.85rem;color:#5b6472">Chat history is not stored: the app sends the last turns with each question.</p>
+    </div>
+    <div>
+      <h3>REST endpoints (all under <code>/api</code>)</h3>
+      <table>
+        <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>POST</td><td>/auth/google</td><td>Verify Google ID token, issue session</td></tr>
+          <tr><td>GET</td><td>/me</td><td>Profile, Drive config, settings</td></tr>
+          <tr><td>PUT</td><td>/me/drive</td><td>Save folder IDs at onboarding</td></tr>
+          <tr><td>PATCH</td><td>/me/settings</td><td>Update preferences</td></tr>
+          <tr><td>POST</td><td>/documents</td><td>Index an uploaded file (+ page texts if AI on)</td></tr>
+          <tr><td>GET</td><td>/documents?q=&amp;category=&amp;drive_ids=</td><td>Search index (title, summary)</td></tr>
+          <tr><td>GET</td><td>/documents/{id}</td><td>Document detail</td></tr>
+          <tr><td>DELETE</td><td>/documents/{id}</td><td>Remove from index and stored text</td></tr>
+          <tr><td>POST</td><td>/ai/analyze</td><td>Title, category, summary, key fields</td></tr>
+          <tr><td>POST</td><td>/documents/{id}/ask</td><td>Ask this document</td></tr>
+          <tr><td>GET</td><td>/ai/usage</td><td>Quota, availability, country policy</td></tr>
+          <tr><td>GET</td><td>/health</td><td>Liveness check</td></tr>
+          <tr><td>DELETE</td><td>/me</td><td>Account &amp; data deletion (store requirement)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 14 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 14</span><h2>Security, privacy &amp; compliance</h2></div>
+  <div class="grid3">
+    <div class="card"><h3>Authentication</h3><ul><li>Google ID token verified server‑side (signature, audience = FourScan Web client ID, expiry)</li><li>Session JWT (24 h) in secure storage; list/read routes check it without a database call</li><li>Rate limits: 20 sign‑ins/min per IP, 120 requests/min per user</li><li>Optional biometric app lock (Face ID / fingerprint)</li></ul></div>
+    <div class="card"><h3>Data protection</h3><ul><li>TLS 1.2+ everywhere</li><li>Files go device → Drive directly</li><li>Local files in app sandbox, purged after upload (configurable)</li><li>Only OCR text sent to AI; paid Gemini does not train on it; Groq Zero Data Retention on</li><li>Cloud AI providers limited by the user's country (§11)</li><li>Scan text on the server only while AI is on</li><li>Secrets in Google Secret Manager (production) and <code>.env</code> / EAS variables (development), never in the repo; GitHub push protection on</li><li>Production refuses unsafe settings; API docs hidden</li></ul></div>
+    <div class="card"><h3>Store compliance</h3><ul><li>Google API Services User Data Policy (Limited Use)</li><li>GDPR / DPDP duties in <code>docs/ai-data-policy.md</code> (legal review pending)</li><li>Apple privacy nutrition labels &amp; Play Data Safety form</li><li>In‑app account deletion</li><li>Camera usage string: "FourScan uses your camera to scan documents and photos"</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ 15 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 15</span><h2>Screens &amp; UX flow</h2></div>
+  <div class="diagram">
+    <div class="phones">
+      <div class="phone"><b>Welcome</b><span>3 slides</span><span class="pill">Continue</span></div><span class="phone-arr">›</span>
+      <div class="phone"><b>Sign in</b><span>Google + Drive consent</span><span class="pill g">G Continue</span></div><span class="phone-arr">›</span>
+      <div class="phone"><b>Drive setup</b><span>/FourScan created ✓<br>AI opt‑in<br>camera primer</span><span></span></div><span class="phone-arr">›</span>
+      <div class="phone dark"><b>Scanner</b><svg viewBox="0 0 60 70" width="58"><path d="M8 10L52 6L55 62L5 58Z" fill="none" stroke="#e4572e" stroke-width="2.5"/></svg><span style="width:22px;height:22px;border-radius:50%;background:#fff;display:block"></span></div><span class="phone-arr">›</span>
+      <div class="phone"><b>Adjust edges</b><svg viewBox="0 0 60 70" width="58"><rect x="8" y="8" width="44" height="54" fill="#eef0f3"/><g fill="#e4572e"><circle cx="8" cy="8" r="4"/><circle cx="52" cy="8" r="4"/><circle cx="52" cy="62" r="4"/><circle cx="8" cy="62" r="4"/></g></svg><span></span></div><span class="phone-arr">›</span>
+      <div class="phone"><b>Review</b><span>filters · pages<br>AI name &amp; tag</span><span class="pill">Save</span></div><span class="phone-arr">›</span>
+      <div class="phone"><b>Library</b><span>▭▭▭</span><span>chat · share</span></div>
+    </div>
+  </div>
+  <p><b>Navigation:</b> 3 bottom tabs — <i>Library</i>, <i>Scan</i> (centre, prominent), <i>Settings</i>; native liquid‑glass tabs on iOS 26+, Material‑style tab bar on Android. Scanner and crop editor are full‑screen modals. Library rows show the category and open a document page: AI summary, key fields, “Open in Google Drive” and the “Ask this document” chat. The Review screen shows the suggested name, category chips and the summary, and says whether the suggestion came from on‑device AI, cloud AI or the text.</p>
+  <p><b>Brand (approved):</b> ink <code>#14161C</code> and ember <code>#E4572E</code>, with a logo of four ember corner brackets framing a white page, as in the mark on this document's cover.</p>
+</section>
+
+<!-- ============ 16 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 16</span><h2>Differentiating features (store‑winning)</h2></div>
+  <div class="grid3">
+    <div class="card"><span class="kicker" style="color:#e4572e">AI</span><h3>Ask your documents</h3>Chat with any scan; later across the whole library ("How much did I spend on electricity this year?").</div>
+    <div class="card"><span class="kicker" style="color:#e4572e">AI</span><h3>Smart auto‑folders</h3>Receipts, IDs, invoices auto‑filed into Drive sub‑folders.</div>
+    <div class="card"><span class="kicker" style="color:#e4572e">AI</span><h3>Key‑date reminders</h3>Detects due / expiry dates (bills, passports, warranties) and offers a calendar event.</div>
+    <div class="card"><span class="kicker" style="color:#2563eb">Capture</span><h3>Multi‑photo splitter</h3>Scan 4 printed photos at once — each saved as its own JPEG. Great for digitising albums.</div>
+    <div class="card"><span class="kicker" style="color:#2563eb">Capture</span><h3>ID card &amp; book modes</h3>Front/back on one page; two‑page book spreads auto‑split and de‑curved.</div>
+    <div class="card"><span class="kicker" style="color:#2563eb">Capture</span><h3>Business card → Contact</h3>Extract name, phone, email; save to phone contacts in one tap.</div>
+    <div class="card"><span class="kicker" style="color:#15803d">Productivity</span><h3>Fill &amp; Sign</h3>Saved signature, stamp it onto any PDF page.</div>
+    <div class="card"><span class="kicker" style="color:#15803d">Productivity</span><h3>Receipts → CSV</h3>Export amounts, vendors, dates for expense reports.</div>
+    <div class="card"><span class="kicker" style="color:#15803d">Productivity</span><h3>Copy text · Translate · Read aloud</h3>Select OCR text, on‑device translation, text‑to‑speech for accessibility.</div>
+    <div class="card"><span class="kicker" style="color:#b45309">Delight</span><h3>Home‑screen widget &amp; quick actions</h3>Long‑press app icon → "Scan receipt"; one‑tap capture.</div>
+    <div class="card"><span class="kicker" style="color:#b45309">Delight</span><h3>Share‑sheet import</h3>Import images/PDFs from other apps and convert to searchable PDF/A.</div>
+    <div class="card"><span class="kicker" style="color:#b45309">Delight</span><h3>Biometric vault</h3>Lock sensitive categories (IDs, medical) behind Face ID / fingerprint.</div>
+  </div>
+</section>
+
+<!-- ============ 17 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 17</span><h2>Build, test &amp; release</h2></div>
+  <table>
+    <thead><tr><th>Stage</th><th>Environment</th><th>What can be validated</th></tr></thead>
+    <tbody>
+      <tr><td>Preview</td><td>Expo Go on an Android phone + web preview (<code>npx expo start</code>) on the Windows dev machine</td><td>All screens, navigation, sign‑in UI, library, AI features, web companion, system document scanner</td></tr>
+      <tr><td>Development build</td><td><b>EAS Build</b> <code>development</code> profile (cloud, or local Android build with Android Studio) installed on a phone/emulator</td><td>Live detection, auto‑capture, native OCR, PDF/A, Google Sign‑In with Drive, background uploads</td></tr>
+      <tr><td>QA</td><td>EAS <code>preview</code> profile (internal APK) on a device matrix (Pixel 6/8, Samsung A‑series; iPhone 12–16 when iOS starts)</td><td>Detection accuracy, OCR quality, veraPDF compliance, upload resilience (airplane‑mode tests)</td></tr>
+      <tr><td>Backend CI</td><td>GitHub Actions: <code>pytest</code> on Python 3.13 on every push (AI keys blank)</td><td>API, AI chain, country policy, quotas, rate limits, production guard</td></tr>
+      <tr><td>Backend staging</td><td>Temporary Cloud Run service in load‑test mode (fake sign‑in and AI), deleted afterwards</td><td>Throughput and latency under many simultaneous users (§19)</td></tr>
+      <tr><td>Backend production</td><td>Cloud Run <code>fourscan-api</code>, asia‑south1, via <code>gcloud run deploy --source</code> (backend/DEPLOY.md)</td><td>Health check, sign‑in, live AI providers</td></tr>
+      <tr><td>Release</td><td><b>EAS Build</b> <code>production</code> profile (API URL set in <code>eas.json</code>) → <b>EAS Submit</b> to Google Play (then App Store)</td><td>Store listings, privacy forms, OAuth consent screen verification</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><b>Android signing &amp; OAuth:</b> the Android OAuth client needs the SHA‑1 fingerprint of the signing key. EAS manages the keystore; its SHA‑1 (from <code>eas credentials</code>) is registered in the FourScan Cloud project after the first development build. Play App Signing adds a second SHA‑1 at release.</div>
+  <h3 style="margin-top:24px">Quality KPIs</h3>
+  <div class="kpis">
+    <div class="card kpi"><b>&lt; 1.5 s</b>Shutter → page ready</div>
+    <div class="card kpi"><b>≥ 95%</b>Correct auto edge detection (test corpus)</div>
+    <div class="card kpi"><b>100%</b>veraPDF PDF/A‑2b pass rate</div>
+    <div class="card kpi"><b>0</b>Lost scans (offline queue)</div>
+  </div>
+  <h3 style="margin-top:24px">Load test (9 Dec 2026, Cloud Run asia‑south1, fake AI)</h3>
+  <table>
+    <thead><tr><th>Setup</th><th>Users</th><th>Requests/s</th><th>Median wait</th><th>Finding</th></tr></thead>
+    <tbody>
+      <tr><td>Atlas M0, up to 10 instances</td><td>100</td><td>~30</td><td>~250 ms</td><td>Healthy</td></tr>
+      <tr><td>Atlas M0, up to 10 instances</td><td>500</td><td>~50</td><td>~5 s</td><td>Database saturated (server‑side list 4.7 s)</td></tr>
+      <tr><td>No database, 1 instance</td><td>500</td><td>~148</td><td>~255 ms</td><td>Healthy</td></tr>
+      <tr><td>No database, 1 instance</td><td>1,000</td><td>~150</td><td>~3.3 s</td><td>Server 12 ms; the test PC was the limit</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============ 18 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 18</span><h2>Delivery roadmap</h2></div>
+  <div class="grid2">
+    <div class="card phase ph1"><h3>Phase 1 · Foundation ✔</h3><ul><li>App shell, FourScan brand &amp; theme, navigation</li><li>Google Sign‑In + Drive onboarding</li><li>Backend auth, users, settings</li><li>Library + document index</li><li>System document scanner</li><li>Companion web listing</li></ul></div>
+    <div class="card phase ph2"><h3>Phase 2 · Scanner ✔</h3><ul><li>First EAS development build (Android) ✔</li><li>System scanner: live detection, auto‑capture, crop, filters</li><li>Doc vs photo classifier with override</li><li>Review: rotate, reorder, retake, delete, add pages</li><li>Photos as JPEG q92 without EXIF/GPS</li><li>FourScan PDF writer (base for PDF/A)</li></ul></div>
+    <div class="card phase ph3"><h3>Phase 3 · PDF/A &amp; sync ✔</h3><ul><li>On‑device OCR (<code>fourscan-ocr</code> module)</li><li>Searchable PDF/A‑2b writer</li><li>veraPDF CI validation (GitHub Actions)</li><li>Resumable chunked uploads + SQLite offline queue</li><li>Wi‑Fi only, retries with backoff, background uploads</li></ul></div>
+    <div class="card phase ph4"><h3>Phase 4 · AI &amp; delight (AI built ✔)</h3><ul><li>Auto‑naming, summary, key fields, categories ✔</li><li>Ask this document ✔</li><li>Gemini Nano on device + free‑first cloud chain ✔</li><li>Country AI policy ✔</li><li>Backend on Cloud Run, load‑tested ✔</li><li>Next: ID / book / business‑card modes; fill &amp; sign, CSV export, widgets</li></ul></div>
+  </div>
+  <div class="note">iOS runs alongside from Phase 2 onwards once an Apple Developer account is in place; until then all native work is verified on Android.</div>
+</section>
+
+<!-- ============ 19 ============ -->
+<section class="pb">
+  <div class="sec-head"><span class="eyebrow">Section 19</span><h2>Risks &amp; key decisions</h2></div>
+  <table>
+    <thead><tr><th>Risk / decision</th><th>Impact</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>Native modules can't run in Expo Go</td><td>Google sign‑in, OCR and PDF/A untestable in preview</td><td>Test native features via the EAS development build</td></tr>
+      <tr><td>System scanner instead of a custom one (v1.2)</td><td>Less control over the camera UI; no multi‑photo split or book mode from the scanner</td><td>Proven detection on both platforms, far less code. Custom capture can still be added later for special modes (§5 algorithm kept)</td></tr>
+      <tr><td>PDF/A strictness on device</td><td>Validation failures</td><td>Embedded fonts + ICC profile bundled; veraPDF in CI; optional server OCRmyPDF</td></tr>
+      <tr><td>OCR quality for Indic / CJK scripts</td><td>Poorer search</td><td>ML Kit script packs (Devanagari, CJK); server re‑OCR option</td></tr>
+      <tr><td>Google OAuth app verification</td><td>Consent screen shows "unverified" until approved; only test users can sign in while in Testing</td><td><code>drive.file</code> is non‑sensitive → brand verification only (days, not weeks)</td></tr>
+      <tr><td>AI cost growth</td><td>Credit burn</td><td>On‑device and free tiers first, text‑only prompts, per‑user quotas, 7‑day cache, global daily cap, AI opt‑in</td></tr>
+      <tr><td>Free AI tiers are shared and can change (v1.3)</td><td>More traffic falls to paid Gemini</td><td>Chain rests a limited provider until reset; quotas and daily cap bound the cost; provider order is a setting</td></tr>
+      <tr><td>Free Atlas M0 throughput (v1.3)</td><td>Slow app at ~50 requests/s (very roughly 1,000–2,000 people active at once)</td><td>Fewer database calls per request (done); move to Atlas Flex/M10 in GCP Mumbai as usage grows and repeat the load test</td></tr>
+      <tr><td>AI data rules by country (v1.3)</td><td>Legal exposure if text goes to a provider without a DPA</td><td>Country policy in code; DPAs before enabling Groq/Cerebras for EEA/UK/CH; lawyer review of <code>docs/ai-data-policy.md</code></td></tr>
+      <tr><td>Gemini Nano availability</td><td>Only recent flagship phones</td><td>Silent fallback to the cloud chain, then keyword rules</td></tr>
+      <tr><td>Classifier mistakes</td><td>Photo saved as PDF or vice‑versa</td><td>Confidence threshold + one‑tap override chip</td></tr>
+      <tr><td>Development on Windows</td><td>No local iOS builds</td><td>EAS cloud builds for iOS; Android built and tested locally first</td></tr>
+      <tr><td>App ID is permanent</td><td>Cannot change after store release</td><td>Fixed now as <code>com.biplab.fourscan</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============ 20 ============ -->
+<section>
+  <div class="sec-head"><span class="eyebrow">Section 20</span><h2>Start checklist</h2></div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Google Cloud setup (project "FourScan")</h3>
+      <ul class="check">
+        <li><span class="done">✔ Done</span> Google Cloud project "FourScan" created</li>
+        <li><span class="done">✔ Done</span> Web OAuth client ID created</li>
+        <li><span class="done">✔ Done</span> Google Drive API enabled</li>
+        <li><span class="done">✔ Done</span> OAuth consent screen: name FourScan, support email, scopes <code>openid email profile drive.file</code>, test users added</li>
+        <li><span class="done">✔ Done</span> Android OAuth client (<code>com.biplab.fourscan</code> + SHA‑1 from EAS)</li>
+        <li><span class="later">◷ Later</span> iOS OAuth client (bundle ID <code>com.biplab.fourscan</code>)</li>
+        <li><span class="done">✔ Done</span> Gemini API key (paid tier); Groq and Cerebras free keys</li>
+        <li><span class="done">✔ Done</span> Cloud Run, Cloud Build, Artifact Registry, Secret Manager enabled; <code>fourscan-api</code> deployed</li>
+        <li><span class="todo">◷ To do</span> Groq Zero Data Retention; DPAs if EEA/UK/CH users matter</li>
+        <li><span class="todo">◷ To do</span> Billing alerts and uptime check on <code>/api/health</code></li>
+        <li><span class="later">◷ Release</span> Privacy policy URL + logo on consent screen, brand verification</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Confirmations &amp; environment</h3>
+      <ul class="check">
+        <li><span class="done">✔</span> App name <b>FourScan</b></li>
+        <li><span class="done">✔</span> App ID <code>com.biplab.fourscan</code></li>
+        <li><span class="done">✔</span> AI quotas: 30 analyses + 50 chats / user / month</li>
+        <li><span class="done">✔</span> Brand colours / logo approved</li>
+        <li><span class="done">✔</span> Start with Phase 1; native phases verified on EAS development builds; iOS later</li>
+        <li><span class="done">✔</span> MongoDB Atlas free cluster (network access 0.0.0.0/0 for Cloud Run)</li>
+        <li><span class="todo">◷</span> Atlas Flex/M10 before real traffic</li>
+        <li><span class="todo">◷</span> Lawyer review of the AI data policy; privacy policy URL</li>
+        <li><span class="done">✔</span> Expo account and first EAS development build</li>
+        <li><span class="done">✔</span> Node.js, Git, Python and an Android phone</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>FourScan Solution Architecture · v1.3 · December 2026</footer>
+</main>
+</body>
+</html>
