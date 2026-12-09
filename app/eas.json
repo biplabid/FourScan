@@ -8,9 +8,13 @@
     },
     "preview": {
       "distribution": "internal",
-      "android": { "buildType": "apk" }
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app" }
     },
-    "production": { "autoIncrement": true }
+    "production": {
+      "autoIncrement": true,
+      "env": { "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app" }
+    }
   },
   "submit": { "production": {} }
 }

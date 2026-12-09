@@ -127,3 +127,12 @@ start at `--concurrency 80`. Confirm with the staging test above.
 - Cloud Run logs: AI provider failures are logged as `fourscan.ai` warnings (never document text).
 - Uptime check on `/api/health` (Cloud Monitoring, free tier).
 - Atlas: backups on; alerts for connections and storage.
+
+## Current deployment (2026-12-09)
+
+- Project `fourscan`, region `asia-south1`, service `fourscan-api`.
+- URL: https://fourscan-api-364183213450.asia-south1.run.app (set in `app/eas.json` for the
+  preview and production profiles).
+- `--min-instances 0` for now (no idle cost; first request after a quiet spell is slower).
+- `CORS_ORIGINS` is empty until FourScan Web has a public address.
+- Atlas Network Access allows `0.0.0.0/0`.
