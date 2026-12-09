@@ -9,11 +9,17 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app" }
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "364183213450-o43a5qgd8cu34aup36jjbp4npa2suc2k.apps.googleusercontent.com"
+      }
     },
     "production": {
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app" }
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://fourscan-api-364183213450.asia-south1.run.app",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "364183213450-o43a5qgd8cu34aup36jjbp4npa2suc2k.apps.googleusercontent.com"
+      }
     }
   },
   "submit": { "production": {} }

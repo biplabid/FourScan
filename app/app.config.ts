@@ -61,7 +61,21 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Uploads the queue while the app is closed (iOS background modes, Android WorkManager).
     'expo-background-task',
     // Android 8.0+: needed by on-device Gemini Nano (ML Kit GenAI, modules/fourscan-genai).
-    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+    [
+      'expo-build-properties',
+      {
+        android: {
+          minSdkVersion: 26,
+          // Release builds shrink code with R8. WorkManager (used by expo-background-task)
+          // creates its Room database by reflection, so keep those constructors; without
+          // this the preview/production app crashes on launch (debug builds are unaffected).
+          extraProguardRules: [
+            '-keep class * extends androidx.room.RoomDatabase { <init>(...); }',
+            '-keep class androidx.work.impl.WorkDatabase_Impl { *; }',
+          ].join('\n'),
+        },
+      },
+    ],
     ...(iosUrlScheme
       ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]]
       : []),
