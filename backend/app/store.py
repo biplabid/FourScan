@@ -67,8 +67,8 @@ class Store(Protocol):
 
 
 class MongoStore:
-    def __init__(self, url: str, db_name: str):
-        self.client: AsyncMongoClient = AsyncMongoClient(url, tz_aware=True)
+    def __init__(self, url: str, db_name: str, max_pool: int = 50):
+        self.client: AsyncMongoClient = AsyncMongoClient(url, tz_aware=True, maxPoolSize=max_pool)
         db = self.client[db_name]
         self.users = db["users"]
         self.documents = db["documents"]
@@ -92,6 +92,13 @@ class MongoStore:
         await self.client.close()
 
     async def login_user(self, sub: str, email: str, name: str | None, avatar: str | None) -> Doc:
+        try:
+            return await self._login(sub, email, name, avatar)
+        except DuplicateKeyError:
+            # A first sign-in from two devices at once: the other request created the user.
+            return await self._login(sub, email, name, avatar)
+
+    async def _login(self, sub: str, email: str, name: str | None, avatar: str | None) -> Doc:
         return await self.users.find_one_and_update(
             {"google_sub": sub},
             {

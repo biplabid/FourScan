@@ -6,10 +6,13 @@ which is checked with Google's tokeninfo endpoint (its audience must be a FourSc
 """
 
 import asyncio
+import threading
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+from google.auth import transport
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
@@ -30,6 +33,33 @@ class GoogleProfile:
     picture: str | None = None
 
 
+class CachingRequest(transport.Request):
+    """Reuses Google's public signing certificates instead of downloading them per sign-in.
+
+    Google rotates them about daily and serves them with a cache lifetime of hours; an hour
+    here is safe. Only successful plain GETs are cached.
+    """
+
+    def __init__(self, inner: transport.Request, ttl: float = 3600):
+        self._inner = inner
+        self._ttl = ttl
+        self._cache: dict[str, tuple[float, object]] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, url, method="GET", body=None, headers=None, timeout=None, **kwargs):
+        cacheable = method == "GET" and body is None
+        if cacheable:
+            with self._lock:
+                hit = self._cache.get(url)
+            if hit and hit[0] > time.monotonic():
+                return hit[1]
+        res = self._inner(url, method=method, body=body, headers=headers, timeout=timeout, **kwargs)
+        if cacheable and getattr(res, "status", None) == 200:
+            with self._lock:
+                self._cache[url] = (time.monotonic() + self._ttl, res)
+        return res
+
+
 class GoogleVerifier(Protocol):
     async def verify_id_token(self, token: str) -> GoogleProfile: ...
 
@@ -41,7 +71,8 @@ class RealGoogleVerifier:
         if not client_ids:
             raise GoogleAuthError("GOOGLE_CLIENT_IDS is not configured on the server.")
         self.client_ids = client_ids
-        self._request = google_requests.Request()
+        self._request = CachingRequest(google_requests.Request())
+        self._http: httpx.AsyncClient | None = None
 
     async def verify_id_token(self, token: str) -> GoogleProfile:
         try:
@@ -66,17 +97,18 @@ class RealGoogleVerifier:
         )
 
     async def verify_access_token(self, token: str) -> GoogleProfile:
-        async with httpx.AsyncClient(timeout=10) as client:
-            info = await client.get(TOKENINFO_URL, params={"access_token": token})
-            if info.status_code != 200:
-                raise GoogleAuthError("Invalid or expired Google access token.")
-            data = info.json()
-            if data.get("aud") not in self.client_ids and data.get("azp") not in self.client_ids:
-                raise GoogleAuthError("Token was issued for a different app.")
-            if str(data.get("email_verified")).lower() != "true":
-                raise GoogleAuthError("Google account email is not verified.")
-            profile = await client.get(USERINFO_URL, headers={"Authorization": f"Bearer {token}"})
-            extra = profile.json() if profile.status_code == 200 else {}
+        # One shared connection pool for all sign-ins.
+        self._http = self._http or httpx.AsyncClient(timeout=10)
+        info = await self._http.get(TOKENINFO_URL, params={"access_token": token})
+        if info.status_code != 200:
+            raise GoogleAuthError("Invalid or expired Google access token.")
+        data = info.json()
+        if data.get("aud") not in self.client_ids and data.get("azp") not in self.client_ids:
+            raise GoogleAuthError("Token was issued for a different app.")
+        if str(data.get("email_verified")).lower() != "true":
+            raise GoogleAuthError("Google account email is not verified.")
+        profile = await self._http.get(USERINFO_URL, headers={"Authorization": f"Bearer {token}"})
+        extra = profile.json() if profile.status_code == 200 else {}
         return GoogleProfile(
             sub=data["sub"],
             email=data["email"],

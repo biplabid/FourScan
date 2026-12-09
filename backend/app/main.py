@@ -14,9 +14,12 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
-from .ai import AiClient, AiError, ChatTurn, GeminiClient
+from .ai import AiClient, AiError, ChatTurn, GeminiClient, Provider
+from .ai_policy import Policy, policy_for
 from .config import Settings, get_settings
 from .google import GoogleAuthError, GoogleVerifier, RealGoogleVerifier
+from .providers import CEREBRAS_URL, GROQ_URL, ChainClient, OpenAICompatClient
+from .ratelimit import RateLimitMiddleware
 from .store import MemoryStore, MongoStore, Store
 
 # ---------- Schemas ----------
@@ -149,6 +152,26 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 AiDep = Annotated[AiClient, Depends(get_ai)]
 
 
+def request_country(request: Request, settings: Settings) -> str | None:
+    """The client's country: from the proxy (IP-based) if one is configured, else from the app."""
+    if settings.country_header:
+        value = request.headers.get(settings.country_header, "")
+        if value:
+            return value.split(",")[0].strip()[:2] or None  # "IN" or "IN,mumbai" style
+    return request.headers.get("X-FourScan-Country") or None
+
+
+def user_policy(request: Request, settings: Settings) -> Policy:
+    ai = request.app.state.ai
+    configured = list(getattr(ai, "names", [])) if ai is not None else []
+    return policy_for(request_country(request, settings), configured, settings.dpa_signed)
+
+
+def require_cloud(policy: Policy) -> None:
+    if not policy.cloud_allowed:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, policy.describe())
+
+
 def this_month() -> str:
     return datetime.now(UTC).strftime("%Y-%m")
 
@@ -234,9 +257,12 @@ async def delete_me(user: UserDep, store: StoreDep):
 
 
 @router.post("/documents", status_code=status.HTTP_201_CREATED)
-async def index_document(body: DocumentIn, user: UserDep, store: StoreDep):
+async def index_document(
+    body: DocumentIn, request: Request, user: UserDep, store: StoreDep, settings: SettingsDep
+):
     fields = body.model_dump(exclude={"ocr_pages"})
-    ai_on = bool(user["settings"].get("ai_enabled"))
+    # Text is kept only for people with AI on, where cloud AI may process it.
+    ai_on = bool(user["settings"].get("ai_enabled")) and user_policy(request, settings).cloud_allowed
     if not ai_on:
         fields["ocr_excerpt"] = None  # document text is kept only for people who turned AI on
     keep_text = bool(ai_on and body.ocr_pages and any(body.ocr_pages))
@@ -276,12 +302,21 @@ async def delete_document(doc_id: str, user: UserDep, store: StoreDep):
 
 
 @router.post("/ai/analyze")
-async def ai_analyze(body: AnalyzeIn, user: UserDep, store: StoreDep, settings: SettingsDep, ai: AiDep):
+async def ai_analyze(
+    body: AnalyzeIn,
+    request: Request,
+    user: UserDep,
+    store: StoreDep,
+    settings: SettingsDep,
+    ai: AiDep,
+):
     """Suggests a name, category, summary and key facts from a scan's recognised text.
 
     The text is not stored here; it is kept only when the scan is indexed (and AI is on).
     """
     require_ai_on(user)
+    policy = user_policy(request, settings)
+    require_cloud(policy)
     if sum(len(p.strip()) for p in body.pages) < 20:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Not enough text to analyse.")
     key = hashlib.sha256(json.dumps([body.kind, body.pages]).encode()).hexdigest()
@@ -290,7 +325,7 @@ async def ai_analyze(body: AnalyzeIn, user: UserDep, store: StoreDep, settings: 
         return cached
     await charge(store, settings, user["_id"], "analyses", settings.ai_analyses_per_month)
     try:
-        result = await ai.analyze(body.pages, body.kind)
+        result = await ai.analyze(body.pages, body.kind, allowed=set(policy.providers))
     except AiError as e:
         await refund(store, user["_id"], "analyses")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
@@ -300,6 +335,7 @@ async def ai_analyze(body: AnalyzeIn, user: UserDep, store: StoreDep, settings: 
         "summary": result.summary,
         "key_fields": result.key_fields,
         "language": result.language,
+        "provider": result.provider,
     }
     await store.put_cached(user["_id"], key, out)
     return out
@@ -307,10 +343,18 @@ async def ai_analyze(body: AnalyzeIn, user: UserDep, store: StoreDep, settings: 
 
 @router.post("/documents/{doc_id}/ask")
 async def ask_document(
-    doc_id: str, body: AskIn, user: UserDep, store: StoreDep, settings: SettingsDep, ai: AiDep
+    doc_id: str,
+    body: AskIn,
+    request: Request,
+    user: UserDep,
+    store: StoreDep,
+    settings: SettingsDep,
+    ai: AiDep,
 ):
     """Answers a question about one document from its stored text ("Ask this document")."""
     require_ai_on(user)
+    policy = user_policy(request, settings)
+    require_cloud(policy)
     doc = await store.get_document(user["_id"], doc_id)
     if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
@@ -323,17 +367,20 @@ async def ask_document(
     await charge(store, settings, user["_id"], "chats", settings.ai_chats_per_month)
     history = [ChatTurn(role=t.role, text=t.text) for t in body.history]
     try:
-        answer = await ai.chat(doc["title"], pages, history, body.question)
+        answer = await ai.chat(
+            doc["title"], pages, history, body.question, allowed=set(policy.providers)
+        )
     except AiError as e:
         await refund(store, user["_id"], "chats")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
-    return {"answer": answer.text, "pages": answer.pages}
+    return {"answer": answer.text, "pages": answer.pages, "provider": answer.provider}
 
 
 @router.get("/ai/usage")
 async def ai_usage(request: Request, user: UserDep, store: StoreDep, settings: SettingsDep):
     month = this_month()
     usage = await store.get_usage(user["_id"], month)
+    policy = user_policy(request, settings)
     return {
         "month": month,
         "analyses_used": usage["analyses"],
@@ -341,10 +388,38 @@ async def ai_usage(request: Request, user: UserDep, store: StoreDep, settings: S
         "chats_used": usage["chats"],
         "chats_limit": settings.ai_chats_per_month,
         "available": request.app.state.ai is not None,
+        "policy": {
+            "country": policy.country,
+            "region": policy.region,
+            "providers": list(policy.providers),
+            "cloud_allowed": policy.cloud_allowed,
+            "message": policy.describe(),
+        },
     }
 
 
 # ---------- App ----------
+
+
+def build_ai(settings: Settings) -> ChainClient | None:
+    """The free-first chain from settings; providers without a key are left out."""
+    available: dict[str, Provider] = {}
+    if settings.groq_api_key:
+        available["groq"] = OpenAICompatClient(
+            "groq", GROQ_URL, settings.groq_api_key, settings.groq_model, settings.groq_max_chars
+        )
+    if settings.cerebras_api_key:
+        available["cerebras"] = OpenAICompatClient(
+            "cerebras",
+            CEREBRAS_URL,
+            settings.cerebras_api_key,
+            settings.cerebras_model,
+            settings.cerebras_max_chars,
+        )
+    if settings.gemini_api_key:
+        available["gemini"] = GeminiClient(settings.gemini_api_key, settings.gemini_model)
+    chain = [available[name] for name in settings.provider_order if name in available]
+    return ChainClient(chain) if chain else None
 
 
 def create_app(
@@ -353,6 +428,10 @@ def create_app(
     ai: AiClient | None = None,
 ) -> FastAPI:
     settings = get_settings()
+    if settings.environment == "production":
+        problems = settings.production_problems()
+        if problems:
+            raise RuntimeError("Unsafe production settings: " + " ".join(problems))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -362,26 +441,33 @@ def create_app(
         elif settings.store == "memory":
             app.state.store = MemoryStore()
         else:
-            mongo = MongoStore(settings.mongo_url, settings.mongo_db)
+            mongo = MongoStore(settings.mongo_url, settings.mongo_db, settings.mongo_max_pool)
             await mongo.init()
             app.state.store = mongo
-        app.state.verifier = verifier or RealGoogleVerifier(settings.client_ids)
-        if ai is not None:
-            app.state.ai = ai
-        elif settings.gemini_api_key:
-            app.state.ai = GeminiClient(settings.gemini_api_key, settings.gemini_model)
+        if settings.loadtest_mode and (verifier is None or ai is None):
+            from .loadtest_support import LoadtestAi, LoadtestVerifier
+
+            verifier_ = verifier or LoadtestVerifier()
+            ai_ = ai or LoadtestAi()
         else:
-            app.state.ai = None
+            verifier_, ai_ = verifier, ai
+        app.state.verifier = verifier_ or RealGoogleVerifier(settings.client_ids)
+        app.state.ai = ai_ if ai_ is not None else build_ai(settings)
         yield
         if mongo is not None:
             await mongo.close()
 
-    app = FastAPI(title="FourScan API", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="FourScan API", version="0.5.0", lifespan=lifespan)
+    app.add_middleware(
+        RateLimitMiddleware,
+        per_minute=settings.rate_limit_per_minute,
+        auth_per_minute=settings.auth_rate_limit_per_minute,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-FourScan-Country"],
     )
     app.include_router(router)
     return app

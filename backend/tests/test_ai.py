@@ -12,12 +12,16 @@ TEXT = ["AIRTEL POSTPAID BILL\nBill date 05 Mar 2026\nAmount due Rs 1,249.00\nDu
 
 
 class FakeAi:
+    names = ["groq", "cerebras", "gemini"]
+
     def __init__(self):
         self.analyses = 0
         self.chats: list[tuple] = []
+        self.allowed: list = []
         self.fail = False
 
-    async def analyze(self, pages, kind):
+    async def analyze(self, pages, kind, allowed=None):
+        self.allowed.append(allowed)
         if self.fail:
             raise AiError("down")
         self.analyses += 1
@@ -29,7 +33,8 @@ class FakeAi:
             language="en",
         )
 
-    async def chat(self, title, pages, history, question):
+    async def chat(self, title, pages, history, question, allowed=None):
+        self.allowed.append(allowed)
         if self.fail:
             raise AiError("down")
         self.chats.append((title, pages, history, question))
@@ -44,7 +49,8 @@ def ai():
 @pytest.fixture
 def client(ai):
     store = MemoryStore()
-    with TestClient(create_app(store=store, verifier=FakeVerifier(), ai=ai)) as c:
+    app = create_app(store=store, verifier=FakeVerifier(), ai=ai)
+    with TestClient(app, headers={"X-FourScan-Country": "IN"}) as c:
         c.store = store
         yield c
 
@@ -129,7 +135,7 @@ def test_ask_document(client, ai):
         },
     )
     assert res.status_code == 200, res.text
-    assert res.json() == {"answer": "Rs 1,249.00, due 20 Mar 2026.", "pages": [1]}
+    assert res.json() == {"answer": "Rs 1,249.00, due 20 Mar 2026.", "pages": [1], "provider": ""}
     title, pages, history, question = ai.chats[0]
     assert title == "Airtel bill" and pages == TEXT and len(history) == 2
     assert client.get("/api/ai/usage", headers=headers).json()["chats_used"] == 1
@@ -224,3 +230,54 @@ def test_list_documents_by_drive_ids(client):
         index(client, headers, drive_file_id=fid)
     got = client.get("/api/documents?drive_ids=a,c,zz", headers=headers).json()
     assert sorted(d["drive_file_id"] for d in got) == ["a", "c"]
+
+
+# ---------- Country policy ----------
+
+
+def test_policy_standard_country_uses_whole_chain(client, ai):
+    headers, _ = ai_on(client)
+    client.post("/api/ai/analyze", headers=headers, json={"pages": TEXT})
+    assert ai.allowed[-1] == {"groq", "cerebras", "gemini"}
+    policy = client.get("/api/ai/usage", headers=headers).json()["policy"]
+    assert policy["region"] == "standard" and policy["cloud_allowed"]
+
+
+def test_policy_gdpr_country_only_gets_providers_with_a_dpa(client, ai):
+    headers, _ = ai_on(client)
+    eu = {**headers, "X-FourScan-Country": "de"}
+    assert client.post("/api/ai/analyze", headers=eu, json={"pages": TEXT}).status_code == 200
+    assert ai.allowed[-1] == {"gemini"}
+    policy = client.get("/api/ai/usage", headers=eu).json()["policy"]
+    assert policy["region"] == "gdpr" and policy["providers"] == ["gemini"]
+
+
+def test_policy_unknown_country_is_treated_strictly(client, ai):
+    headers, _ = ai_on(client)
+    client.post("/api/ai/analyze", headers={**headers, "X-FourScan-Country": ""}, json={"pages": TEXT})
+    assert ai.allowed[-1] == {"gemini"}
+
+
+def test_policy_unavailable_country_blocks_cloud_ai_and_text(client, ai):
+    headers, _ = ai_on(client)
+    cn = {**headers, "X-FourScan-Country": "CN"}
+    res = client.post("/api/ai/analyze", headers=cn, json={"pages": TEXT})
+    assert res.status_code == 403 and "phone" in res.json()["detail"]
+    assert ai.analyses == 0
+    doc = client.post(
+        "/api/documents",
+        headers=cn,
+        json={"drive_file_id": "f", "kind": "pdf", "title": "x", "ocr_pages": TEXT},
+    ).json()
+    assert doc["has_text"] is False and client.store.texts == {}
+
+
+def test_policy_dpa_signed_opens_free_providers_in_gdpr(monkeypatch):
+    from app.ai_policy import policy_for
+
+    chain = ["groq", "cerebras", "gemini"]
+    assert policy_for("FR", chain).providers == ("gemini",)
+    assert policy_for("FR", chain, frozenset({"groq"})).providers == ("groq", "gemini")
+    assert policy_for("RU", chain).region == "unavailable"
+    assert policy_for("US", chain).providers == tuple(chain)
+    assert policy_for("zz", chain).region == "gdpr"

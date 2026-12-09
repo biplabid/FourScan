@@ -11,6 +11,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { api, ApiError, type Analysis } from '@/lib/api';
 import { CATEGORIES, categoryLabel, guessCategory, guessTitle } from '@/lib/categories';
 import { CONFIDENT, classifyBatch, type Verdict } from '@/lib/classify';
+import { analyzeOnDevice } from '@/lib/on-device-ai';
 import { defaultScanName, withExtension } from '@/lib/naming';
 import { analysePage, clearWorkFiles, pagesToPdf, pagesToPhotos, type OcrResult } from '@/lib/page-tools';
 import { enqueue, runQueue, type ScanKind } from '@/lib/upload-queue';
@@ -77,6 +78,7 @@ export default function Review() {
   // ---- Naming and sorting: AI when it is on, otherwise a keyword guess on the phone.
   const pageTexts = pages.map((p) => p.ocr?.text ?? '');
   const allText = pageTexts.join('\n\n');
+  // AI needs the user's consent (Settings). On-device AI runs first; the cloud only if needed.
   const aiOn = status === 'signedIn' && !!apiToken && !!me?.settings.ai_enabled;
   const aiKey = JSON.stringify([...pageTexts].sort());
   const wantAi = aiOn && !detecting && kind === 'pdf' && allText.trim().length >= 20;
@@ -89,10 +91,15 @@ export default function Review() {
     // A short pause, so quick retakes or deletions do not each cost an analysis.
     const timer = setTimeout(async () => {
       let entry: { result?: Analysis; error?: string };
-      try {
-        entry = { result: await api.analyze(apiToken, { kind: 'pdf', pages: pageTexts }) };
-      } catch (e) {
-        entry = { error: e instanceof ApiError && e.status === 429 ? e.message : 'unavailable' };
+      const local = await analyzeOnDevice(pageTexts).catch(() => null);
+      if (local) {
+        entry = { result: local };
+      } else {
+        try {
+          entry = { result: await api.analyze(apiToken, { kind: 'pdf', pages: pageTexts }) };
+        } catch (e) {
+          entry = { error: e instanceof ApiError && e.status === 429 ? e.message : 'unavailable' };
+        }
       }
       if (!cancelled) setAiResults((r) => ({ ...r, [aiKey]: entry }));
     }, 700);
@@ -300,7 +307,9 @@ export default function Review() {
                 {aiWorking
                   ? 'FourScan AI is reading this scan…'
                   : suggestion
-                    ? 'Suggested by AI'
+                    ? suggestion.provider === 'on-device'
+                      ? 'Suggested by on-device AI'
+                      : 'Suggested by AI'
                     : suggestedName
                       ? 'Suggested from the text'
                       : ''}

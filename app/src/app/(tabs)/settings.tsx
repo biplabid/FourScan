@@ -131,10 +131,16 @@ export default function Settings() {
           />
           <ToggleRow
             title="Use AI to name and organise my scans"
-            description="Names, sorts and summarises new scans, and answers questions about them. Only the recognised text is sent (to Google Gemini, through FourScan), never the image. FourScan keeps the text of scans saved with AI on, so you can ask about them; turning AI off deletes it."
+            description="Names, sorts and summarises new scans, and answers questions about them. On supported phones this runs on the phone. Otherwise only the recognised text is sent, never the image, through FourScan to an AI service allowed in your country (Groq, Cerebras or Google Gemini; none of them train on it). FourScan keeps the text of scans saved with AI on, so you can ask about them; turning AI off deletes it."
             value={me.settings.ai_enabled}
             onValueChange={(v) => toggle('ai_enabled', v)}
           />
+          {usage?.policy && me.settings.ai_enabled && (
+            <ThemedText type="small" themeColor="textSecondary">
+              {usage.policy.message}
+              {usage.policy.cloud_allowed ? '' : ' On supported phones, AI runs on the phone itself.'}
+            </ThemedText>
+          )}
           {usage && !usage.available && (
             <Notice text="AI is not set up on the FourScan server yet. New scans are named and sorted on the phone instead." />
           )}

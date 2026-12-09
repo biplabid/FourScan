@@ -53,10 +53,21 @@ export type Analysis = {
   summary: string[];
   key_fields: Record<string, string>;
   language: string;
+  /** Which AI answered: 'on-device', 'groq', 'cerebras' or 'gemini'. */
+  provider?: string;
 };
 
 export type ChatTurn = { role: 'user' | 'model'; text: string };
-export type AskAnswer = { answer: string; pages: number[] };
+export type AskAnswer = { answer: string; pages: number[]; provider?: string };
+
+/** What the server allows for AI in the user's country (backend/app/ai_policy.py). */
+export type AiPolicy = {
+  country: string | null;
+  region: 'standard' | 'gdpr' | 'unavailable';
+  providers: string[];
+  cloud_allowed: boolean;
+  message: string;
+};
 
 export type AiUsage = {
   month: string;
@@ -66,6 +77,7 @@ export type AiUsage = {
   chats_limit: number;
   /** False when the server has no AI key set up. */
   available: boolean;
+  policy?: AiPolicy;
 };
 
 export class ApiError extends Error {
@@ -77,6 +89,19 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The phone's region setting (e.g. "IN" from "en-IN"). The server uses it to decide which AI
+ * services may see the user's scans, unless a proxy in front of it reports the IP country.
+ */
+const COUNTRY = (() => {
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    return /[-_]([A-Z]{2})(?:[-_]|$)/.exec(locale)?.[1] ?? '';
+  } catch {
+    return '';
+  }
+})();
+
 async function request<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<T> {
   const { token, headers, ...rest } = init;
   let res: Response;
@@ -85,6 +110,7 @@ async function request<T>(path: string, init: RequestInit & { token?: string } =
       ...rest,
       headers: {
         'Content-Type': 'application/json',
+        ...(COUNTRY ? { 'X-FourScan-Country': COUNTRY } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },

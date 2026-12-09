@@ -1,8 +1,9 @@
 """AI for FourScan: names, sorts and summarises scans, and answers questions about them.
 
-Only recognised text is sent to the model, never images. `GeminiClient` is the real
-implementation (Gemini API, paid tier, so prompts are not used for training);
-the tests use a fake with the same `AiClient` interface.
+Only recognised text is sent to a model, never images. Each model provider (Gemini here,
+OpenAI-compatible free tiers in providers.py) implements `Provider`; `providers.ChainClient`
+tries them in order, within what the user's country allows (ai_policy.py). The tests use a
+fake with the `AiClient` interface.
 """
 
 import json
@@ -44,6 +45,15 @@ class AiError(Exception):
     """The model could not be reached or gave an unusable answer."""
 
 
+class ProviderError(AiError):
+    """One provider failed. `rate_limited` means try another provider and come back later."""
+
+    def __init__(self, message: str, rate_limited: bool = False, retry_after: float | None = None):
+        super().__init__(message)
+        self.rate_limited = rate_limited
+        self.retry_after = retry_after
+
+
 @dataclass
 class Analysis:
     title: str
@@ -51,6 +61,7 @@ class Analysis:
     summary: list[str]
     key_fields: dict[str, str]
     language: str
+    provider: str = ""
 
 
 @dataclass
@@ -63,12 +74,35 @@ class ChatTurn:
 class Answer:
     text: str
     pages: list[int] = field(default_factory=list)
+    provider: str = ""
 
 
-class AiClient(Protocol):
+class Provider(Protocol):
+    """One model service. `*_chars` is how much text it can take in one call."""
+
+    name: str
+    analyze_chars: int
+    chat_chars: int
+
     async def analyze(self, pages: list[str], kind: str) -> Analysis: ...
     async def chat(
         self, title: str, pages: list[str], history: list[ChatTurn], question: str
+    ) -> Answer: ...
+
+
+class AiClient(Protocol):
+    """What the API uses. `allowed` limits which providers may see this user's text."""
+
+    async def analyze(
+        self, pages: list[str], kind: str, allowed: set[str] | None = None
+    ) -> Analysis: ...
+    async def chat(
+        self,
+        title: str,
+        pages: list[str],
+        history: list[ChatTurn],
+        question: str,
+        allowed: set[str] | None = None,
     ) -> Answer: ...
 
 
@@ -156,7 +190,12 @@ def parse_analysis(raw: dict[str, Any]) -> Analysis:
     title = clean_title(str(raw.get("title") or ""))
     category = raw.get("category")
     fields: dict[str, str] = {}
-    for item in raw.get("key_fields") or []:
+    items = raw.get("key_fields") or []
+    if isinstance(items, dict):  # some models answer {"Total": "5"} instead of a list
+        items = [{"label": k, "value": v} for k, v in items.items()]
+    for item in items:
+        if not isinstance(item, dict):
+            continue
         label = str(item.get("label", "")).strip()[:60]
         value = str(item.get("value", "")).strip()[:200]
         if label and value and len(fields) < MAX_KEY_FIELDS:
@@ -171,14 +210,26 @@ def parse_analysis(raw: dict[str, Any]) -> Analysis:
 
 
 def parse_answer(raw: dict[str, Any], page_count: int) -> Answer:
-    pages = sorted({p for p in raw.get("pages") or [] if isinstance(p, int) and 1 <= p <= page_count})
+    pages = sorted(
+        {p for p in raw.get("pages") or [] if isinstance(p, int) and 1 <= p <= page_count}
+    )
     return Answer(text=str(raw.get("answer") or "").strip()[:4000], pages=pages)
 
 
 # ---------- Gemini ----------
 
 
+def text_size(pages: list[str]) -> int:
+    return sum(len(p.strip()) for p in pages)
+
+
 class GeminiClient:
+    """Gemini API, paid tier: prompts are not used to train Google's models."""
+
+    name = "gemini"
+    analyze_chars = ANALYZE_CHARS
+    chat_chars = CHAT_CHARS
+
     def __init__(self, api_key: str, model: str):
         from google import genai  # imported lazily: tests never need it
 
@@ -203,15 +254,20 @@ class GeminiClient:
             )
         except Exception as e:  # network, quota, billing, safety, bad key…
             log.warning("Gemini call failed: %s", e)  # details for the operator, not the user
-            raise AiError(f"The AI service failed: {type(e).__name__}") from e
+            code = getattr(e, "code", None)
+            raise ProviderError(
+                f"The AI service failed: {type(e).__name__}", rate_limited=code in (402, 429)
+            ) from e
         try:
             return json.loads(res.text or "")
         except ValueError as e:
-            raise AiError("The AI service returned an unreadable answer.") from e
+            raise ProviderError("The AI service returned an unreadable answer.") from e
 
     async def analyze(self, pages: list[str], kind: str) -> Analysis:
         prompt = f"Scan type: {kind}. OCR text:\n{pages_block(pages, ANALYZE_CHARS)}"
-        return parse_analysis(await self._json(ANALYZE_SYSTEM, ANALYZE_SCHEMA, prompt, 1024))
+        result = parse_analysis(await self._json(ANALYZE_SYSTEM, ANALYZE_SCHEMA, prompt, 1024))
+        result.provider = self.name
+        return result
 
     async def chat(
         self, title: str, pages: list[str], history: list[ChatTurn], question: str
@@ -226,4 +282,8 @@ class GeminiClient:
         for turn in history:
             contents.append(types.Content(role=turn.role, parts=[types.Part(text=turn.text)]))
         contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
-        return parse_answer(await self._json(CHAT_SYSTEM, CHAT_SCHEMA, contents, 1024), len(pages))
+        answer = parse_answer(
+            await self._json(CHAT_SYSTEM, CHAT_SCHEMA, contents, 1024), len(pages)
+        )
+        answer.provider = self.name
+        return answer

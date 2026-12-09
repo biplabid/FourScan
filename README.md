@@ -70,18 +70,39 @@ background task (`expo-background-task`) also drains the queue while the app is 
 
 ## AI (naming, categories, summaries, "Ask this document")
 
-The FourScan server calls Google Gemini (`backend/app/ai.py`); the app never holds an AI key and
-sends only recognised text, never images.
+AI is opt-in (Settings) and runs **free first**:
 
-1. In [Google AI Studio](https://aistudio.google.com/apikey), create an API key in the FourScan
-   Google Cloud project, with **billing turned on** (on the free tier Google may use prompts to
-   improve its products; on the paid tier it does not).
-2. Put it in `backend/.env` as `GEMINI_API_KEY=…` (optionally `GEMINI_MODEL`, default
-   `gemini-3.5-flash-lite`), then restart the backend. Without a key the AI features stay off and
-   scans are named and sorted on the phone by keywords (`app/src/lib/categories.ts`).
-3. In the app, Settings → **Use AI to name and organise my scans**.
+1. **On the phone:** Gemini Nano through ML Kit GenAI (`app/modules/fourscan-genai`) on supported
+   Android phones (Pixel 9+, Galaxy S25+, recent OnePlus/Xiaomi/vivo/OPPO/Honor flagships).
+   Free, offline, nothing leaves the phone. Used for naming and summaries.
+2. **Free cloud tiers through the FourScan server:** Groq, then Cerebras
+   (`backend/app/providers.py`). Their daily allowances are shared by all users; when one is
+   used up the server rests it and moves on.
+3. **Paid Gemini** (`backend/app/ai.py`), within the per-user monthly quotas.
+4. **Keyword guesses** on the phone (`app/src/lib/categories.ts`) when nothing else is available.
 
-Limits per user per month: `AI_ANALYSES_PER_MONTH` (30) and `AI_CHATS_PER_MONTH` (50); failed calls
-are not counted, and re-analysing the same text is served from a 7-day cache. `AI_CALLS_PER_DAY`
-caps all users together. Scan text is kept on the server only for people with AI on, and is deleted
-with the document, when AI is turned off, and with the account.
+Which cloud services may see a user's text depends on their country
+(`backend/app/ai_policy.py`, explained in [docs/ai-data-policy.md](docs/ai-data-policy.md)):
+EU/UK/Swiss users only get providers with a data processing agreement, and countries where
+Gemini is not offered get on-device AI only.
+
+Setup, in `backend/.env` (never commit it):
+
+- `GROQ_API_KEY` from https://console.groq.com/keys (also turn on Zero Data Retention under
+  Data Controls) and `CEREBRAS_API_KEY` from https://cloud.cerebras.ai (both free, no card).
+- `GEMINI_API_KEY` from Google AI Studio, on a project with billing on (the paid tier does not
+  use prompts for training).
+- Then check them: `.venv\Scripts\python scripts\check_ai.py` in `backend/`. If a model name has
+  changed, the script lists the ones your key can use; set `GROQ_MODEL` / `CEREBRAS_MODEL`.
+
+Limits per user per month: `AI_ANALYSES_PER_MONTH` (30) and `AI_CHATS_PER_MONTH` (50); on-device
+analyses do not count, failed calls are not counted, and re-analysing the same text is served
+from a 7-day cache. `AI_CALLS_PER_DAY` caps all users together. Scan text is kept on the server
+only for people with AI on (where cloud AI is allowed) and is deleted with the document, when AI
+is turned off, and with the account.
+
+## Production
+
+See [backend/DEPLOY.md](backend/DEPLOY.md): Cloud Run hosting, secrets, country detection,
+load test (`backend/loadtest/run.py`) and an operations checklist. With `ENVIRONMENT=production`
+the API refuses to start with unsafe settings.
