@@ -1,0 +1,52 @@
+server {
+    listen ${PORT};
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    gzip on;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml;
+
+    # Sent on every response (repeated in locations that add their own headers).
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "DENY" always;
+    # Google sign-in opens a popup and must be able to talk back to this page.
+    add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Bundles have a content hash in their name: cache them for a year.
+    location /_expo/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        try_files $uri =404;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=86400";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # PDF.js (copied from pdfjs-dist), loaded as ES modules: the browser
+    # refuses a module that is not served with a JavaScript type.
+    location /pdfjs/ {
+        types { text/javascript mjs; }
+        add_header Cache-Control "public, max-age=86400";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        try_files $uri =404;
+    }
+
+    # Single-page app: every other path is a screen of the app.
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        try_files $uri /index.html;
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["FourScanPdfModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.fourscanpdf.FourScanPdfModule"]
+  }
+}

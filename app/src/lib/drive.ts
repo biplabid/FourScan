@@ -189,10 +189,39 @@ export async function listFiles(token: string, options: ListOptions) {
   return { files: (data.files ?? []) as DriveFile[], nextPageToken: data.nextPageToken as string | undefined };
 }
 
+/** The URL of a file's bytes (needs the Authorization header). */
+export function fileMediaUrl(fileId: string) {
+  return `${API}/files/${encodeURIComponent(fileId)}?alt=media`;
+}
+
 /** Downloads a file's bytes (used for in-browser preview). */
 export async function downloadFile(token: string, fileId: string): Promise<Blob> {
-  const res = await driveFetch(token, `${API}/files/${encodeURIComponent(fileId)}?alt=media`);
+  const res = await driveFetch(token, fileMediaUrl(fileId));
   return res.blob();
+}
+
+/** Moves a file to the Google Drive bin, where the user can restore it for 30 days. */
+export async function trashFile(token: string, fileId: string) {
+  await driveFetch(token, `${API}/files/${encodeURIComponent(fileId)}?fields=id`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+  });
+}
+
+/**
+ * Lets anyone who has the link view the file (Drive's "Anyone with the link: Viewer"), so a
+ * link sent by email or WhatsApp opens for the recipient. Returns the file's view link.
+ */
+export async function shareByLink(token: string, fileId: string): Promise<string> {
+  const id = encodeURIComponent(fileId);
+  await driveFetch(token, `${API}/files/${id}/permissions?fields=id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+  });
+  const data = await (await driveFetch(token, `${API}/files/${id}?fields=webViewLink`)).json();
+  return (data.webViewLink as string | undefined) ?? `https://drive.google.com/file/d/${fileId}/view`;
 }
 
 /** Starts a resumable upload session and returns its session URI. */

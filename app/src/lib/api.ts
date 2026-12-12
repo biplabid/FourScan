@@ -150,6 +150,8 @@ export const api = {
     ),
   getDocument: (token: string, id: string) =>
     request<IndexedDocument>(`/documents/${encodeURIComponent(id)}`, { token }),
+  deleteDocument: (token: string, id: string) =>
+    request<void>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
   aiUsage: (token: string) => request<AiUsage>('/ai/usage', { token }),
   analyze: (token: string, body: { kind: 'pdf' | 'jpeg'; pages: string[] }) =>
     request<Analysis>('/ai/analyze', { method: 'POST', token, body: JSON.stringify(body) }),

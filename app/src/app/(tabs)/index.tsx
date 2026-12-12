@@ -2,22 +2,33 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { FilePreview, openDriveFile, openLocalFile } from '@/components/file-preview';
+import { FileActionsSheet, type ActionTarget } from '@/components/file-actions';
+import { FilePreview, openLocalFile } from '@/components/file-preview';
+import {
+  DEFAULT_LIBRARY_VIEW,
+  DriveItems,
+  isLibraryView,
+  ViewMenu,
+  type LibraryView,
+} from '@/components/library-items';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, Notice, Screen } from '@/components/ui';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/session';
 import { api, type IndexedDocument } from '@/lib/api';
-import { categoryLabel } from '@/lib/categories';
 import { isWeb } from '@/lib/config';
 import { DriveError, listFiles, type DriveFile } from '@/lib/drive';
-import { formatBytes, formatDate } from '@/lib/naming';
+import { onFileDeleted } from '@/lib/file-events';
+import { formatBytes } from '@/lib/naming';
+import { storage } from '@/lib/storage';
 import { runQueue, type QueueBlock, type QueueItem } from '@/lib/upload-queue';
 import { useTheme } from '@/hooks/use-theme';
 import { useUploadQueue } from '@/hooks/use-upload-queue';
 
 type Kind = 'all' | 'pdf' | 'jpeg';
 type Range = 'any' | '7' | '30' | '365';
+
+const VIEW_KEY = 'fourscan.libraryView';
 
 const RANGES: { key: Range; label: string }[] = [
   { key: 'any', label: 'Any time' },
@@ -49,6 +60,26 @@ export default function Library() {
   const [preview, setPreview] = useState<DriveFile | null>(null);
   // FourScan's index entries (category, summary, AI text) for the Drive files shown.
   const [indexed, setIndexed] = useState<Record<string, IndexedDocument>>({});
+  const [view, setView] = useState<LibraryView>(DEFAULT_LIBRARY_VIEW);
+  // Google token for loading Drive thumbnails on the phone (refreshed with each listing).
+  const [thumbToken, setThumbToken] = useState<string | null>(null);
+  // The scan whose actions (share, delete) are open.
+  const [actions, setActions] = useState<ActionTarget | null>(null);
+
+  // Drop deleted scans from the list, wherever they were deleted from.
+  useEffect(() => onFileDeleted((id) => setFiles((prev) => prev.filter((f) => f.id !== id))), []);
+
+  useEffect(() => {
+    storage.get(VIEW_KEY).then(
+      (v) => isLibraryView(v) && setView(v),
+      () => null,
+    );
+  }, []);
+
+  const changeView = (v: LibraryView) => {
+    setView(v);
+    storage.set(VIEW_KEY, v).catch(() => null);
+  };
 
   const drive = me?.drive;
   const online = status === 'signedIn' && !!drive;
@@ -60,6 +91,7 @@ export default function Library() {
       setError(null);
       try {
         const token = await googleToken();
+        setThumbToken(token);
         const res = await listFiles(token, {
           folderIds: [drive.docs_id, drive.photos_id],
           search,
@@ -112,7 +144,10 @@ export default function Library() {
 
   return (
     <Screen tabs={!isWeb}>
-      <ThemedText type="subtitle">Library</ThemedText>
+      <View style={styles.header}>
+        <ThemedText type="subtitle">Library</ThemedText>
+        {online && <ViewMenu value={view} onChange={changeView} />}
+      </View>
 
       {status === 'preview' && (
         <Notice text="Preview mode: scans stay on this phone. Sign in with a development build to save them to Google Drive." />
@@ -147,6 +182,12 @@ export default function Library() {
         </View>
       )}
 
+      {!isWeb && (files.length > 0 || local.length > 0) && (
+        <ThemedText type="small" themeColor="textSecondary">
+          Long-press a scan to share or delete it.
+        </ThemedText>
+      )}
+
       {local.length > 0 && (
         <View style={styles.section}>
           <View style={styles.sectionHead}>
@@ -175,6 +216,7 @@ export default function Library() {
               warn={s.status === 'retrying' && !s.driveFileId}
               progress={s.status === 'uploading' && s.size ? s.bytesSent / s.size : undefined}
               onPress={() => openLocalFile(s.uri, s.kind === 'pdf' ? 'application/pdf' : 'image/jpeg')}
+              onLongPress={() => setActions({ kind: 'local', item: s })}
             />
           ))}
         </View>
@@ -183,25 +225,33 @@ export default function Library() {
       {online && (
         <View style={styles.section}>
           {local.length > 0 && <ThemedText type="smallBold">In Google Drive</ThemedText>}
-          {files.map((f) => {
-            const doc = indexed[f.id];
-            const label = doc ? categoryLabel(doc.category) : f.mimeType === 'application/pdf' ? 'Document' : 'Photo';
-            return (
-              <Row
-                key={f.id}
-                icon={f.mimeType === 'application/pdf' ? '📄' : '🖼'}
-                title={f.name}
-                subtitle={`${label} · ${formatDate(f.createdTime)}${f.size ? ` · ${formatBytes(f.size)}` : ''}`}
-                onPress={() =>
-                  doc
-                    ? router.push({ pathname: '/document/[id]', params: { id: doc.id, link: f.webViewLink ?? '' } })
-                    : isWeb
-                      ? setPreview(f)
-                      : openDriveFile(f)
-                }
-              />
-            );
-          })}
+          <DriveItems
+            files={files}
+            indexed={indexed}
+            view={view}
+            token={thumbToken}
+            onLongPress={(f) => setActions({ kind: 'drive', file: f, docId: indexed[f.id]?.id })}
+            onOpen={(f) => {
+              const doc = indexed[f.id];
+              if (doc) {
+                router.push({ pathname: '/document/[id]', params: { id: doc.id, link: f.webViewLink ?? '' } });
+              } else if (isWeb) {
+                setPreview(f);
+              } else {
+                router.push({
+                  pathname: '/file/[id]',
+                  params: {
+                    id: f.id,
+                    name: f.name,
+                    mimeType: f.mimeType,
+                    createdTime: f.createdTime,
+                    size: f.size ?? '',
+                    link: f.webViewLink ?? '',
+                  },
+                });
+              }
+            }}
+          />
           {loading && <ActivityIndicator style={{ margin: Spacing.four }} />}
           {nextPage && !loading && (
             <Button variant="secondary" title="Load more" onPress={() => load(nextPage)} />
@@ -224,6 +274,7 @@ export default function Library() {
       )}
 
       <FilePreview file={preview} onClose={() => setPreview(null)} />
+      <FileActionsSheet target={actions} onClose={() => setActions(null)} />
     </Screen>
   );
 }
@@ -254,6 +305,7 @@ function Row({
   title,
   subtitle,
   onPress,
+  onLongPress,
   warn,
   progress,
 }: {
@@ -261,6 +313,7 @@ function Row({
   title: string;
   subtitle: string;
   onPress: () => void;
+  onLongPress?: () => void;
   warn?: boolean;
   /** 0–1: shows a progress bar under the row. */
   progress?: number;
@@ -269,7 +322,9 @@ function Row({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       accessibilityRole="button"
+      accessibilityHint={onLongPress ? 'Long-press to share or delete' : undefined}
       style={({ pressed }) => [
         styles.row,
         { borderColor: theme.border, backgroundColor: pressed ? theme.backgroundElement : 'transparent' },
@@ -294,6 +349,7 @@ function Row({
 }
 
 const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   search: {
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.three,

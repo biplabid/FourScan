@@ -1,0 +1,3 @@
+# Upload dist/ even though .gitignore excludes it.
+.gcloudignore
+README.md

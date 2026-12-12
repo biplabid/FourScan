@@ -46,3 +46,6 @@ example
 modules/*/android/build/
 modules/*/android/.cxx/
 modules/*/android/.gradle/
+
+# Copied from pdfjs-dist by scripts/copy-pdfjs.js (postinstall)
+public/pdfjs/

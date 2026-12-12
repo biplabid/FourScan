@@ -165,5 +165,6 @@ What this shows:
 - URL: https://fourscan-api-364183213450.asia-south1.run.app (set in `app/eas.json` for the
   preview and production profiles).
 - `--min-instances 0` for now (no idle cost; first request after a quiet spell is slower).
-- `CORS_ORIGINS` is empty until FourScan Web has a public address.
+- `CORS_ORIGINS` = https://fourscan-web-364183213450.asia-south1.run.app (FourScan Web).
+- FourScan Web: Cloud Run service `fourscan-web` (nginx + static Expo export), see `app/web-host/README.md`.
 - Atlas Network Access allows `0.0.0.0/0`.
