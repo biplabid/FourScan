@@ -28,7 +28,7 @@ export function useDriveFileUrl(file: DriveFile | null) {
     if (!file) return;
     let objectUrl: string | null = null;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const blob = await downloadFile(await getAccessToken(), file.id);
         objectUrl = URL.createObjectURL(blob);
@@ -45,7 +45,8 @@ export function useDriveFileUrl(file: DriveFile | null) {
 
   // Results for an earlier file are never shown for the current one.
   const current = file && state?.id === file.id ? state : null;
-  return { url: current?.url ?? null, error: current?.error ?? null };
+  // The browser keeps no copy between visits, so there is nothing to reload (phones only).
+  return { url: current?.url ?? null, error: current?.error ?? null, version: 0, reload: () => {} };
 }
 
 /** Saves a downloaded file under its own name. */
@@ -65,6 +66,8 @@ export function FileViewer({
   file: DriveFile;
   url: string | null;
   error: string | null;
+  version?: number;
+  onReload?: () => void;
 }) {
   return (
     <View style={styles.viewer}>
@@ -141,7 +144,7 @@ function PdfPages({ url }: { url: string }) {
     if (!el) return;
     let cancelled = false;
     let doc: PdfDocument | null = null;
-    (async () => {
+    void (async () => {
       try {
         const lib = await loadPdfJs();
         doc = await lib.getDocument({ url }).promise;
@@ -171,7 +174,7 @@ function PdfPages({ url }: { url: string }) {
     })();
     return () => {
       cancelled = true;
-      doc?.destroy();
+      void doc?.destroy();
       el.replaceChildren();
     };
   }, [url]);

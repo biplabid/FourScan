@@ -9,14 +9,14 @@ import { useUploadManager } from '@/hooks/use-upload-manager';
 // Defines the background upload task; must load with the bundle.
 import '@/lib/background-upload';
 
-SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { status, me } = useSession();
   useUploadManager();
 
   useEffect(() => {
-    if (status !== 'loading') SplashScreen.hideAsync();
+    if (status !== 'loading') void SplashScreen.hideAsync();
   }, [status]);
 
   if (status === 'loading') return null;

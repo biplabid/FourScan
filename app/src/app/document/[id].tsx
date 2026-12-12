@@ -62,7 +62,7 @@ export default function DocumentScreen() {
       },
     [doc, link],
   );
-  const { url, error: fileError } = useDriveFileUrl(file);
+  const { url, error: fileError, version, reload } = useDriveFileUrl(file);
 
   const ask = useCallback(
     async (text: string) => {
@@ -263,7 +263,7 @@ export default function DocumentScreen() {
     </>
   );
 
-  const viewer = <FileViewer file={file} url={url} error={fileError} />;
+  const viewer = <FileViewer file={file} url={url} error={fileError} version={version} onReload={reload} />;
 
   if (isWeb && width >= SPLIT_MIN_WIDTH) {
     return (

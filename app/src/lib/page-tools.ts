@@ -107,7 +107,9 @@ export async function pagesToPdf(
   onProgress?.(pages.length, pages.length);
   const out = workFile('pdf');
   out.create();
-  await out.write(buildPdf(pdfPages, { title, keywords }));
+  const bytes = buildPdf(pdfPages, { title, keywords });
+  await out.write(bytes);
+  if (out.size !== bytes.length) throw new Error('The PDF could not be written on this phone. Please try again.');
   const found = texts.filter((t) => t.trim());
   return { uri: out.uri, text: found.join('\n\n'), pageTexts: texts, searchable: found.length > 0 };
 }

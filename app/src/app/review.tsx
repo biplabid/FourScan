@@ -54,7 +54,7 @@ export default function Review() {
     const todo = JSON.parse(pendingKey) as [string, string][];
     if (todo.length === 0) return;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       for (const [id, uri] of todo) {
         const { verdict, ocr } = await analysePage(uri).catch(() => ({
           verdict: { kind: 'document', confidence: 0, score: 0 } as Verdict,
@@ -195,7 +195,7 @@ export default function Review() {
       }
       clearWorkFiles();
       // Safe on the phone now; the queue uploads in the background (Library shows progress).
-      runQueue();
+      void runQueue();
       allowAutoOpen();
       router.replace('/');
     } catch (e) {

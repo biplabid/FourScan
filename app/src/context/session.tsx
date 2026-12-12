@@ -51,7 +51,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Restore a previous session on launch.
   useEffect(() => {
-    (async () => {
+    void (async () => {
       const token = await storage.get(TOKEN_KEY);
       if (!token || !(await restoreGoogle().catch(() => false))) {
         setStatus('signedOut');

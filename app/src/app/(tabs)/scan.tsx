@@ -38,7 +38,7 @@ export default function Scan() {
         router.navigate('/'); // back from Review without saving
         return;
       }
-      open();
+      void open();
     }, [open]),
   );
 

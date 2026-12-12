@@ -38,13 +38,13 @@ export default function FileScreen() {
     }),
     [p.id, p.name, p.mimeType, p.createdTime, p.size, p.link],
   );
-  const { url, error } = useDriveFileUrl(file);
+  const { url, error, version, reload } = useDriveFileUrl(file);
   const pdf = file.mimeType === 'application/pdf';
 
   return (
     <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={{ paddingBottom: insets.bottom }}>
       <View style={{ height: Math.round(height * 0.6) }}>
-        <FileViewer file={file} url={url} error={error} />
+        <FileViewer file={file} url={url} error={error} version={version} onReload={reload} />
       </View>
       <View style={styles.details}>
         <View style={{ gap: Spacing.one }}>

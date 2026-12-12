@@ -236,7 +236,16 @@ export async function enqueue(input: {
   if (!dir.exists) dir.create({ intermediates: true });
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const dest = new File(dir, `${id}.${input.kind === 'pdf' ? 'pdf' : 'jpeg'}`);
-  new File(input.sourceUri).copy(dest);
+  const source = new File(input.sourceUri);
+  const expected = source.size ?? 0;
+  if (expected <= 0) throw new Error('The scan could not be saved (the file is empty). Please try again.');
+  // copy() finishes in the background: wait for it, or the caller may delete the source
+  // first and an empty file gets uploaded.
+  await source.copy(dest);
+  if ((dest.size ?? 0) !== expected) {
+    if (dest.exists) dest.delete();
+    throw new Error('The scan could not be saved on this phone. Please try again.');
+  }
   await (await db()).runAsync(
     `INSERT INTO uploads (id, name, kind, uri, pages, size, created_at, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
@@ -397,6 +406,8 @@ function parseMeta(raw: string | null): ScanMeta {
 
 async function upload(row: Row, file: File, ctx: UploadContext): Promise<DriveFile> {
   const size = file.size ?? row.size;
+  // Never put an empty file in Drive: it would show up as a scan that cannot be opened.
+  if (!size) throw new Error('This scan file is empty on the phone and cannot be uploaded. Delete it and scan again.');
   let sha256 = row.sha256;
   if (!sha256) {
     sha256 = await file.digest('SHA-256');

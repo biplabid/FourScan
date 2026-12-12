@@ -46,7 +46,7 @@ export async function shareTarget(t: ActionTarget) {
   SHARE_DIR.create({ intermediates: true, idempotent: true });
   const copy = new File(SHARE_DIR, shareFileName(targetName(t), mimeType));
   if (copy.exists) copy.delete();
-  new File(source).copy(copy);
+  await new File(source).copy(copy);
   await Sharing.shareAsync(copy.uri, {
     mimeType,
     dialogTitle: `Share ${targetName(t)}`,

@@ -29,7 +29,7 @@ export default function Settings() {
   const [cameraOnLaunch, setCameraOnLaunchState] = useState(true);
 
   useEffect(() => {
-    if (!isWeb) getCameraOnLaunch().then(setCameraOnLaunchState);
+    if (!isWeb) void getCameraOnLaunch().then(setCameraOnLaunchState);
   }, []);
 
   function toggleCamera(on: boolean) {

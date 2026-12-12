@@ -136,7 +136,7 @@ export default function Library() {
   const pendingCount = local.length;
   const previousCount = useRef(pendingCount);
   useEffect(() => {
-    if (pendingCount < previousCount.current) load();
+    if (pendingCount < previousCount.current) void load();
     previousCount.current = pendingCount;
   }, [pendingCount, load]);
 

@@ -9,7 +9,7 @@ export default function TabsLayout() {
   // On the phone, start in the camera (FourScan Web keeps the Library as its home page).
   useEffect(() => {
     if (isWeb || !takeAppLaunch()) return;
-    getCameraOnLaunch().then((on) => {
+    void getCameraOnLaunch().then((on) => {
       if (on) router.navigate('/scan');
     });
   }, []);

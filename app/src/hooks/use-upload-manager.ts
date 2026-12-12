@@ -14,23 +14,23 @@ export function useUploadManager() {
   const signedIn = status === 'signedIn';
 
   useEffect(() => {
-    loadQueue();
+    void loadQueue();
   }, []);
 
   useEffect(() => {
     if (signedIn && drive && apiToken) {
       setUploadContextProvider(async () => ({ googleToken, apiToken, folders: drive, wifiOnly }));
-      registerBackgroundUploads();
-      runQueue();
+      void registerBackgroundUploads();
+      void runQueue();
     } else {
       setUploadContextProvider(null);
-      if (status === 'signedOut') unregisterBackgroundUploads();
+      if (status === 'signedOut') void unregisterBackgroundUploads();
     }
   }, [signedIn, status, drive, apiToken, googleToken, wifiOnly]);
 
   useEffect(() => {
     const app = AppState.addEventListener('change', (s) => {
-      if (s === 'active') runQueue();
+      if (s === 'active') void runQueue();
     });
     const net = Network.addNetworkStateListener(() => runQueue());
     return () => {
